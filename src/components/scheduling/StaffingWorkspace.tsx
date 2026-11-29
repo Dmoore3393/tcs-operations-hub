@@ -203,6 +203,16 @@ function minutesFromClock(value: string) {
   return hour * 60 + minute;
 }
 
+function normalizeShiftTime(value: string): string {
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value.trim());
+  if (!match) return "";
+  const [, hours, minutes = "00", suffix] = match;
+  let hour = Number(hours);
+  if (Number(minutes) > 59 || (suffix ? hour < 1 || hour > 12 : hour > 23)) return "";
+  if (suffix) hour = hour % 12 + (suffix.toLowerCase() === "pm" ? 12 : 0);
+  return `${String(hour).padStart(2, "0")}:${minutes}`;
+}
+
 function overlapsTime(startA: string, endA: string, startB: string, endB: string) {
   return minutesFromClock(startA) < minutesFromClock(endB) && minutesFromClock(startB) < minutesFromClock(endA);
 }
@@ -427,10 +437,13 @@ export default function StaffingWorkspace({mode="coverage"}:{mode?:"coverage"|"s
     const selectedDays = shiftDraft.id ? [shiftDraft.shift_date] : [...new Set(shiftDays)].sort();
     if (!selectedDays.length) { setError("Select at least one workday."); return; }
     if (!shiftDraft.id && selectedDays.some(day => !dates.includes(day))) { setError("Choose days within the displayed week."); return; }
-    if (!isOff && shiftDraft.end_time <= shiftDraft.start_time) { setError("End time must be after start time."); return; }
+    const startTime = isOff ? "00:00" : normalizeShiftTime(shiftDraft.start_time);
+    const endTime = isOff ? "00:00" : normalizeShiftTime(shiftDraft.end_time);
+    if (!startTime || !endTime) { setError("Enter a valid start and end time, such as 8:00 AM or 17:00."); return; }
+    if (!isOff && endTime <= startTime) { setError("End time must be after start time."); return; }
     if (!shiftDraft.id) {
       const samePerson = (row: { user_id: string | null; staff_name: string }) => people.some(person => person.user_id ? row.user_id === person.user_id : row.staff_name.trim().toLowerCase() === person.staff_name.trim().toLowerCase());
-      const conflicts = selectedDays.filter(day => shifts.some(row => row.status !== "Cancelled" && row.shift_date === day && samePerson(row) && (isOff || row.position_label === "Off" || overlapsTime(row.start_time,row.end_time,shiftDraft.start_time,shiftDraft.end_time))) || activities.some(row => row.activity_date === day && samePerson(row) && (isOff || overlapsTime(row.start_time,row.end_time,shiftDraft.start_time,shiftDraft.end_time))));
+      const conflicts = selectedDays.filter(day => shifts.some(row => row.status !== "Cancelled" && row.shift_date === day && samePerson(row) && (isOff || row.position_label === "Off" || overlapsTime(row.start_time,row.end_time,startTime,endTime))) || activities.some(row => row.activity_date === day && samePerson(row) && (isOff || overlapsTime(row.start_time,row.end_time,startTime,endTime))));
       if (conflicts.length) { setError(`This staff member already has a shift or activity during this time on ${conflicts.map(shortDate).join(", ")}. Deselect those days or edit the existing shift.`); return; }
     }
     setSaving(true);
@@ -440,8 +453,8 @@ export default function StaffingWorkspace({mode="coverage"}:{mode?:"coverage"|"s
       user_id: shiftDraft.user_id || null,
       staff_name: shiftDraft.staff_name.trim(),
       shift_date: shiftDraft.shift_date,
-      start_time: isOff ? "00:00" : shiftDraft.start_time,
-      end_time: isOff ? "00:00" : shiftDraft.end_time,
+      start_time: startTime,
+      end_time: endTime,
       status: shiftDraft.status,
       position_label: shiftDraft.position_label.trim() || null,
       notes: shiftDraft.notes.trim() || null,
@@ -656,7 +669,9 @@ export default function StaffingWorkspace({mode="coverage"}:{mode?:"coverage"|"s
   const nextWeekReviewDue = staffingDeadlineReviewState();
   const departmentMatches=(name:string,userId:string|null)=>departmentFilter==="All departments" || staffScheduleDepartment(name,userId,staffDirectory)===departmentFilter;
   const departmentOptions=[...new Set(staffDirectory.map(person=>person.department || "Unassigned"))].sort();
-  const scheduleAvailableStaff = shiftDraft && !shiftDraft.id
+  const draftStartTime = normalizeShiftTime(shiftDraft?.start_time ?? "");
+  const draftEndTime = normalizeShiftTime(shiftDraft?.end_time ?? "");
+  const scheduleAvailableStaff = shiftDraft && !shiftDraft.id && draftStartTime && draftEndTime
     ? staff.filter((person) => {
         const targetLocation = locations.find((item) => item.id === shiftDraft.location_id);
         const targetKey = targetLocation ? locationKeyForDbLocation(targetLocation) : null;
@@ -667,14 +682,14 @@ export default function StaffingWorkspace({mode="coverage"}:{mode?:"coverage"|"s
           existing.status !== "Cancelled" &&
           (shiftDays.length ? shiftDays : [shiftDraft.shift_date]).includes(existing.shift_date) &&
           existing.user_id === person.user_id &&
-          overlapsTime(existing.start_time, existing.end_time, shiftDraft.start_time, shiftDraft.end_time),
+          overlapsTime(existing.start_time, existing.end_time, draftStartTime, draftEndTime),
         );
         if (shiftConflict) return false;
 
         const activityConflict = activities.some((activity) =>
           (shiftDays.length ? shiftDays : [shiftDraft.shift_date]).includes(activity.activity_date) &&
           (activity.user_id === person.user_id || activity.staff_name.trim().toLowerCase() === person.full_name.trim().toLowerCase()) &&
-          overlapsTime(activity.start_time, activity.end_time, shiftDraft.start_time, shiftDraft.end_time),
+          overlapsTime(activity.start_time, activity.end_time, draftStartTime, draftEndTime),
         );
         return !activityConflict;
       })
@@ -825,8 +840,8 @@ export default function StaffingWorkspace({mode="coverage"}:{mode?:"coverage"|"s
         <Field label="Location"><select className={inputClass} value={shiftDraft.location_id} onChange={(event) => setShiftDraft({ ...shiftDraft, location_id: event.target.value })}>{locations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         {shiftDraft.id ? <Field label="Date"><input required type="date" className={inputClass} value={shiftDraft.shift_date} onChange={(event) => setShiftDraft({ ...shiftDraft, shift_date: event.target.value })} /></Field> : <fieldset className="sm:col-span-2 space-y-3"><legend className="text-base font-black text-slate-900">Days this week</legend><p className="text-sm text-slate-600">Click every day this entry applies to. The times, location, assignment, and notes below apply to each selected day.</p><div className="flex flex-wrap gap-2">{dates.map(day => <button data-schedule-day key={day} type="button" disabled={saving} aria-pressed={shiftDays.includes(day)} onClick={() => setShiftDays(current => current.includes(day) ? current.filter(value => value !== day) : [...current, day].sort())} className={`min-h-12 rounded-xl border-2 px-4 py-3 text-base font-bold ${shiftDays.includes(day) ? "border-emerald-800 bg-emerald-800 text-white" : "border-slate-300 bg-white text-slate-800"}`}>{shortDate(day)}</button>)}</div><p className="text-sm font-semibold">{shiftDays.length} {shiftDays.length === 1 ? "day" : "days"} selected. Existing shifts stay unchanged. Add another shift for days with different hours.</p></fieldset>}
         <Field label="Status"><select className={inputClass} value={shiftDraft.status} onChange={(event) => setShiftDraft({ ...shiftDraft, status: event.target.value as ShiftDraft["status"] })}><option>Draft</option><option>Published</option><option>Cancelled</option></select></Field>
-        <Field label="Start"><input disabled={shiftDraft.position_label === "Off"} type="time" required className={inputClass} value={shiftDraft.start_time} onChange={(event) => setShiftDraft({ ...shiftDraft, start_time: event.target.value })} /></Field>
-        <Field label="End"><input disabled={shiftDraft.position_label === "Off"} type="time" required className={inputClass} value={shiftDraft.end_time} onChange={(event) => setShiftDraft({ ...shiftDraft, end_time: event.target.value })} /></Field>
+        <Field label="Start (e.g. 8:00 AM)"><input disabled={shiftDraft.position_label === "Off"} type="text" required placeholder="8:00 AM" className={inputClass} value={shiftDraft.start_time} onChange={(event) => setShiftDraft({ ...shiftDraft, start_time: event.target.value })} /></Field>
+        <Field label="End (e.g. 5:00 PM)"><input disabled={shiftDraft.position_label === "Off"} type="text" required placeholder="5:00 PM" className={inputClass} value={shiftDraft.end_time} onChange={(event) => setShiftDraft({ ...shiftDraft, end_time: event.target.value })} /></Field>
         {shiftDraft.position_label !== "Off" && <Field label="Position / Assignment" wide><ChoiceSelect label="Position / Assignment" allowCustom options={positionChoices} value={shiftDraft.position_label} onChange={position_label=>setShiftDraft({...shiftDraft,position_label})}/><label className="mt-3 flex min-h-11 items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-base font-bold text-emerald-950"><input type="checkbox" checked={shiftDraft.position_label==="Acting Lead Teacher (temporary)"} onChange={event=>setShiftDraft({...shiftDraft,position_label:event.target.checked?"Acting Lead Teacher (temporary)":"Teacher Assistant"})}/>Acting lead for these scheduled hours</label><p className="mt-2 text-base text-slate-700">Use a time-limited shift when the licensee is on transportation or otherwise off site. This changes only this shift’s assignment. The employee’s permanent title and approval permissions stay unchanged.</p></Field>}
         <Field label="Notes" wide><textarea className={`${inputClass} min-h-24`} value={shiftDraft.notes} onChange={(event) => setShiftDraft({ ...shiftDraft, notes: event.target.value })} /></Field>
         <button id="live-shift-save" type="submit" className="hidden">Save</button>
