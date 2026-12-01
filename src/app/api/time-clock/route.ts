@@ -199,14 +199,28 @@ export async function GET(request: Request) {
     const today = pacificDate();
     const clockStateSince = new Date(Date.now() - CLOCK_STATE_LOOKBACK_MS).toISOString();
 
+    const clockHistoryQuery = () => admin
+      .from("audit_log")
+      .select("id,organization_id,location_id,actor_user_id,metadata,occurred_at")
+      .eq("organization_id", profile.organization_id)
+      .eq("table_name", "time_clock")
+      .gte("occurred_at", since)
+      .order("occurred_at", { ascending: true });
+
+    async function loadClockHistory() {
+      if (!isOwner || days <= 14) return await clockHistoryQuery();
+      const pageSize = 500;
+      const data: NonNullable<Awaited<ReturnType<typeof clockHistoryQuery>>["data"]> = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const result = await clockHistoryQuery().order("id").range(offset, offset + pageSize - 1);
+        if (result.error) return result;
+        data.push(...result.data);
+        if (result.data.length < pageSize) return { data, error: null };
+      }
+    }
+
     const [eventsResult, personalEventsResult, staffResult, laneResult, locationResult, settingsResult, shiftResult, exceptionResult] = await Promise.all([
-      admin
-        .from("audit_log")
-        .select("id,organization_id,location_id,actor_user_id,metadata,occurred_at")
-        .eq("organization_id", profile.organization_id)
-        .eq("table_name", "time_clock")
-        .gte("occurred_at", since)
-        .order("occurred_at", { ascending: true }),
+      loadClockHistory(),
       admin
         .from("audit_log")
         .select("id,organization_id,location_id,actor_user_id,metadata,occurred_at")
