@@ -46,6 +46,25 @@ function weekStart(value: string) {
 }
 
 
+const PAY_PERIOD_ANCHOR = Date.UTC(2026, 10, 30);
+const DAY_MS = 86_400_000;
+
+function payrollDate(start: string, days: number) {
+  return new Date(Date.parse(start + "T00:00:00Z") + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function currentPayPeriod(day: string) {
+  const elapsed = Date.parse(day + "T00:00:00Z") - PAY_PERIOD_ANCHOR;
+  return new Date(PAY_PERIOD_ANCHOR + Math.floor(elapsed / (14 * DAY_MS)) * 14 * DAY_MS).toISOString().slice(0, 10);
+}
+
+const punchLabels = {
+  clock_in: "Clock in",
+  clock_out: "Clock out",
+  break_start: "Break start",
+  break_end: "Break end",
+};
+
 function hours(minutes: number) {
   return (minutes / 60).toFixed(2);
 }
@@ -79,6 +98,9 @@ export default function PayrollOpsPage() {
   const [activities, setActivities] = useState<StaffActivityRow[]>([]);
   const [events, setEvents] = useState<ClockEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [periodOffset, setPeriodOffset] = useState(0);
+  const [employeeId, setEmployeeId] = useState<string | null>(null);
+  const [today, setToday] = useState(() => pacificDate(new Date().toISOString()));
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -110,6 +132,7 @@ export default function PayrollOpsPage() {
       if (shiftResult.error) throw new Error(shiftResult.error.message);
       if (activityResult.error) throw new Error(activityResult.error.message);
       setEvents(payload.events ?? []);
+      setToday(payload.today);
       setShifts((shiftResult.data ?? []) as StaffShiftRow[]);
       setActivities((activityResult.data ?? []) as StaffActivityRow[]);
       setError("");
@@ -121,6 +144,10 @@ export default function PayrollOpsPage() {
   }, [session?.access_token]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (employeeId) document.getElementById("payroll-punch-detail")?.scrollIntoView({ block: "start" });
+  }, [employeeId]);
 
   const rows = useMemo(() => {
     const groups = new Map<string, ClockEvent[]>();
@@ -176,17 +203,25 @@ export default function PayrollOpsPage() {
     }).sort((a, b) => b.week.localeCompare(a.week) || a.staffName.localeCompare(b.staffName));
   }, [activities, events, shifts]);
 
-  const currentWeek = rows[0]?.week || weekStart(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
-  const currentRows = rows.filter((row) => row.week === currentWeek);
+  const periodStarts = [0, 1, 2, 3].map(offset => payrollDate(currentPayPeriod(today), -offset * 14));
+  const periodStart = periodStarts[periodOffset];
+  const periodEnd = payrollDate(periodStart, 13);
+  const currentRows = rows.filter(row => row.week >= periodStart && row.week <= periodEnd);
   const actualCurrent = currentRows.reduce((sum, row) => sum + row.actualMinutes, 0);
   const overtimeCurrent = currentRows.reduce((sum, row) => sum + row.overtimeMinutes, 0);
-  const overtimePeople = currentRows.filter((row) => row.overtimeMinutes > 0).length;
+  const overtimePeople = new Set(currentRows.filter(row => row.overtimeMinutes > 0).map(row => row.userId)).size;
   const offFloorCurrent = currentRows.reduce((sum, row) => sum + row.offFloorMinutes, 0);
   const verificationFlags = currentRows.filter((row) => Math.abs(row.varianceMinutes) > 30).length;
+  const selectedEmployee = currentRows.find(row => row.userId === employeeId);
+  const selectedPunches = selectedEmployee ? events.filter(event => {
+    const date = pacificDate(event.occurredAt);
+    return event.actorUserId === selectedEmployee.userId && date >= periodStart && date <= periodEnd;
+  }).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt)) : [];
+  const staffCount = new Set(currentRows.map(row => row.userId)).size;
 
   function exportCsv() {
     const headers = ["Week Of", "Staff", "Role", "Locations", "Scheduled Hours", "Actual Hours", "Off-Floor Duty Hours", "Transportation Hours", "Variance Hours", "Overtime Hours"];
-    const data = rows.map((row) => [
+    const data = currentRows.map((row) => [
       row.week,
       row.staffName,
       row.role,
@@ -201,7 +236,7 @@ export default function PayrollOpsPage() {
     const csv = [headers, ...data].map((row) => row.map(csvEscape).join(",")).join("\n");
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    anchor.download = "tcs-payroll-hours.csv";
+    anchor.download = `tcs-payroll-hours-${periodStart}.csv`;
     anchor.click();
     URL.revokeObjectURL(anchor.href);
   }
@@ -214,10 +249,18 @@ export default function PayrollOpsPage() {
       </div>
     </section>
 
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <label className="block font-bold text-slate-900">Two-week pay period
+        <select className="mt-2 block min-h-11 rounded-xl border border-slate-300 bg-white px-3" value={periodOffset} onChange={event => { setPeriodOffset(Number(event.target.value)); setEmployeeId(null); }}>
+          {periodStarts.map((start, offset) => <option key={start} value={offset}>{start} to {payrollDate(start, 13)}{offset === 0 ? " (current)" : ""}</option>)}
+        </select>
+      </label>
+    </div>
+
     {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{error}</div>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-      <Metric icon={<Users className="h-5 w-5" />} label="Staff This Week" value={currentRows.length} tone="blue" />
+      <Metric icon={<Users className="h-5 w-5" />} label="Staff This Period" value={staffCount} tone="blue" />
       <Metric icon={<Clock3 className="h-5 w-5" />} label="Actual Hours" value={hours(actualCurrent)} tone="green" />
       <Metric icon={<TimerReset className="h-5 w-5" />} label="Off-Floor Duty" value={hours(offFloorCurrent)} tone="blue" />
       <Metric icon={<AlertTriangle className="h-5 w-5" />} label="Verification Flags" value={verificationFlags} tone={verificationFlags ? "amber" : "green"} />
@@ -229,9 +272,25 @@ export default function PayrollOpsPage() {
 
     <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
       {loading ? <div className="flex min-h-64 items-center justify-center gap-2 text-sm font-bold text-slate-500"><LoaderCircle className="h-5 w-5 animate-spin" /> Calculating payroll hours…</div> :
-        rows.length === 0 ? <div className="p-10 text-center text-sm font-semibold text-slate-500">No time-clock events are available yet.</div> :
-        <div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-base uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Week</th><th className="px-4 py-3">Staff</th><th className="px-4 py-3">Locations</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Actual</th><th className="px-4 py-3">Off-Floor</th><th className="px-4 py-3">Transportation</th><th className="px-4 py-3">Variance</th><th className="px-4 py-3">Overtime</th></tr></thead><tbody>{rows.map((row) => <tr key={row.key} className="border-b border-slate-100 last:border-0"><td className="px-4 py-4 font-bold text-slate-700">{row.week}</td><td className="px-4 py-4"><p className="font-black text-slate-950">{row.staffName}</p><p className="mt-1 text-base text-slate-500">{row.role}</p></td><td className="px-4 py-4 text-xs text-slate-600">{row.locations || "—"}</td><td className="px-4 py-4 font-bold text-slate-700">{hours(row.scheduledMinutes)}</td><td className="px-4 py-4 font-black text-slate-950">{hours(row.actualMinutes)}</td><td className="px-4 py-4 font-bold text-slate-700">{hours(row.offFloorMinutes)}</td><td className="px-4 py-4 font-bold text-blue-700">{hours(row.transportationMinutes)}</td><td className={`px-4 py-4 font-black ${row.varianceMinutes > 30 ? "text-amber-700" : row.varianceMinutes < -30 ? "text-blue-700" : "text-slate-600"}`}>{row.varianceMinutes >= 0 ? "+" : ""}{hours(row.varianceMinutes)}</td><td className={`px-4 py-4 font-black ${row.overtimeMinutes ? "text-red-700" : "text-emerald-700"}`}>{hours(row.overtimeMinutes)}</td></tr>)}</tbody></table></div>}
+        currentRows.length === 0 ? <div className="p-10 text-center text-sm font-semibold text-slate-500">No recorded punches in this pay period.</div> :
+        <div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-base uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Week</th><th className="px-4 py-3">Staff</th><th className="px-4 py-3">Locations</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Actual</th><th className="px-4 py-3">Off-Floor</th><th className="px-4 py-3">Transportation</th><th className="px-4 py-3">Variance</th><th className="px-4 py-3">Overtime</th></tr></thead><tbody>{currentRows.map((row) => <tr key={row.key} className="border-b border-slate-100 last:border-0"><td className="px-4 py-4 font-bold text-slate-700">{row.week}</td><td className="px-4 py-4"><button type="button" aria-expanded={employeeId === row.userId} aria-controls="payroll-punch-detail" onClick={() => setEmployeeId(employeeId === row.userId ? null : row.userId)} className="text-left font-black text-emerald-800 underline">{row.staffName}</button><p className="mt-1 text-base text-slate-500">{row.role}</p></td><td className="px-4 py-4 text-xs text-slate-600">{row.locations || "—"}</td><td className="px-4 py-4 font-bold text-slate-700">{hours(row.scheduledMinutes)}</td><td className="px-4 py-4 font-black text-slate-950">{hours(row.actualMinutes)}</td><td className="px-4 py-4 font-bold text-slate-700">{hours(row.offFloorMinutes)}</td><td className="px-4 py-4 font-bold text-blue-700">{hours(row.transportationMinutes)}</td><td className={`px-4 py-4 font-black ${row.varianceMinutes > 30 ? "text-amber-700" : row.varianceMinutes < -30 ? "text-blue-700" : "text-slate-600"}`}>{row.varianceMinutes >= 0 ? "+" : ""}{hours(row.varianceMinutes)}</td><td className={`px-4 py-4 font-black ${row.overtimeMinutes ? "text-red-700" : "text-emerald-700"}`}>{hours(row.overtimeMinutes)}</td></tr>)}</tbody></table></div>}
     </section>
+
+    {selectedEmployee && <section id="payroll-punch-detail" className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="text-xl font-black text-slate-950">{selectedEmployee.staffName} — clock punches</h2>
+      <p className="mt-1 text-sm text-slate-600">{periodStart} to {periodEnd} · Pacific time</p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead><tr className="border-b border-slate-200"><th className="p-2">Date</th><th className="p-2">Time</th><th className="p-2">Punch</th><th className="p-2">Location</th></tr></thead>
+          <tbody>{selectedPunches.map(event => <tr key={event.id} className="border-b border-slate-100">
+            <td className="p-2">{pacificDate(event.occurredAt)}</td>
+            <td className="p-2">{new Date(event.occurredAt).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit", second: "2-digit" })}</td>
+            <td className="p-2 font-bold">{punchLabels[event.event]}</td>
+            <td className="p-2">{event.location || "—"}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
   </div></MainLayout>;
 }
 
