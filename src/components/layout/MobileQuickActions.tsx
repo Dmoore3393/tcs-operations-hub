@@ -96,6 +96,7 @@ const toolGroups: Array<{ title: string; items: ToolItem[] }> = [
       { href: "/staff-performance", label: "Staff Performance", icon: Trophy },
       { href: "/team-access", label: "Team Access", icon: Lock },
       { href: "/timesheets", label: "Timesheets", icon: FileText },
+      { href: "/respite", label: "Respite Care", icon: HeartPulse },
       { href: "/payroll-ops", label: "Payroll Hours", icon: CalendarClock },
       { href: "/billing-command-center", label: "Billing & Subsidy", icon: BadgeDollarSign },
       { href: "/transportation-fees", label: "Transportation Fees", icon: Bus },
