@@ -72,7 +72,7 @@ function publishedLabel(value: string | null) {
 }
 
 export default function MySchedulePage() {
-  const { profile, isLocationLicensee } = useAuth();
+  const { profile, isLocationLicensee, session } = useAuth();
   const userId = profile?.user_id;
   const [anchorDate, setAnchorDate] = useState(() => pacificScheduleDate());
   const chooseInitialWeek = useRef(true);
@@ -243,6 +243,7 @@ export default function MySchedulePage() {
   const today = pacificScheduleDate();
 
   return <MainLayout><div className="mx-auto max-w-[1450px] space-y-6 pb-12">
+    {session?.access_token && <UpcomingTours key={session.access_token} token={session.access_token} />}
     <section className="overflow-hidden rounded-[32px] bg-gradient-to-br from-[#102a56] via-[#1769d2] to-[#155b3b] p-6 text-white shadow-xl sm:p-8">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -300,4 +301,65 @@ export default function MySchedulePage() {
       </SectionCard>}
     </>}
   </div></MainLayout>;
+}
+
+type UpcomingTour = { location: string; scheduledAt: string };
+
+function UpcomingTours({ token }: { token: string }) {
+  const [tours, setTours] = useState<UpcomingTour[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    let activeRequest: AbortController | undefined;
+    async function refresh() {
+      if (document.visibilityState === "hidden") return;
+      activeRequest?.abort();
+      const request = new AbortController();
+      activeRequest = request;
+      try {
+        const response = await fetch("/api/upcoming-tours", {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+          signal: request.signal,
+        });
+        if (!response.ok) throw new Error("Tour schedule unavailable");
+        const result: { tours: UpcomingTour[] } = await response.json();
+        if (request.signal.aborted) return;
+        setTours(result.tours);
+        setStatus("ready");
+      } catch {
+        if (!request.signal.aborted) {
+          setTours([]);
+          setStatus("error");
+        }
+      }
+    }
+    void refresh();
+    window.addEventListener("focus", refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      activeRequest?.abort();
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+    };
+  }, [token]);
+
+  return <section aria-labelledby="upcoming-tours-heading" className="rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm">
+    <h2 id="upcoming-tours-heading" className="text-xl font-black text-emerald-950">Upcoming Tours</h2>
+    <p className="mt-1 text-sm text-slate-600">Tours at your locations · Pacific time</p>
+    {status === "loading" && <p role="status" className="mt-3 text-sm text-slate-600">Loading upcoming tours…</p>}
+    {status === "error" && <p role="alert" className="mt-3 text-sm text-red-800">Upcoming tours could not be loaded.</p>}
+    {status === "ready" && !tours.length && <p className="mt-3 text-sm text-slate-600">No upcoming tours are scheduled.</p>}
+    {status === "ready" && tours.length > 0 && <ul className="mt-3 divide-y divide-slate-100">
+      {tours.map(({ location, scheduledAt }, index) => {
+        const dayAndTime = new Date(`${scheduledAt}:00Z`).toLocaleString("en-US", {
+          timeZone: "UTC", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+        });
+        return <li key={`${location}-${scheduledAt}-${index}`} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+          <span className="font-bold text-slate-900">{location}</span>
+          <span className="text-slate-700">{dayAndTime}</span>
+        </li>;
+      })}
+    </ul>}
+  </section>;
 }
