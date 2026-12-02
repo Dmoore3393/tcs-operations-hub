@@ -148,7 +148,7 @@ export async function GET(request: Request) {
         location: asText(location.full_name) || asText(location.name),
         locationSlug: slug,
         canProcess: canProcessTimesheet(actor,slug),
-        canReviewSubmission: actor.isOwner && actor.isJennifer && slug !== "tehachapi",
+        canReviewSubmission: !timesheetPolicyApplies(asText(row.service_period)) && actor.collectorSlug === slug,
         collector: timesheetPolicyApplies(asText(row.service_period)) ? `${timesheetProcessor(slug)} ${slug === "tehachapi" ? "Thomason" : "Moore"}` : COLLECTOR_LABELS[slug] || "Assigned staff",
         timesheetType: type,
         needsCcrcStage: type === "CCRC",

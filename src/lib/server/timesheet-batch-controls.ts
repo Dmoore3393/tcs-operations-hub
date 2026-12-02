@@ -26,13 +26,12 @@ export async function controlledTimesheetBatch({ admin, organizationId, userId, 
   const danielle = actor.isOwner && actor.isDanielle;
   const jen = actor.isOwner && actor.isJennifer;
   const processor = canProcessTimesheet(actor,slug);
-  const tehachapi = slug === "tehachapi";
-  if (currentWorkflow && !danielle && !jen) fail("Danielle handles timesheets; Jennifer reviews the completed submissions.",403);
+  if (currentWorkflow && !danielle && !jen) fail("Only Danielle and Jennifer manage timesheets.",403);
   const manager = actor.isDanielle || actor.isJennifer || actor.isOwner;
   if (!actor.canViewAll && !isCollector) fail("You cannot access this location's batch.", 403);
   if (action === "scanBatch" && !(currentWorkflow ? processor : actor.isDanielle)) fail("The assigned processor records this location’s scans.", 403);
   if (action === "emailBatch" && !(currentWorkflow ? processor : actor.isJennifer)) fail("Only this location’s assigned processor can record its submission.", 403);
-  if (["approveBatch", "verifyBatch"].includes(action) && !(currentWorkflow ? (action === "verifyBatch" ? jen && !tehachapi : processor) : isCollector)) fail("Jennifer must review the submitted packet after Danielle finishes it.", 403);
+  if (["approveBatch", "verifyBatch"].includes(action) && !(currentWorkflow ? action === "approveBatch" && processor : isCollector)) fail("This action is unavailable for your timesheet workflow.", 403);
   if (["setDeadline", "reopenBatch", "receiptBatch"].includes(action) && !manager) fail("Danielle or Jennifer must complete this step.", 403);
 
   if (action === "logSubmissionDate" || action === "editSubmissionEmail") {
@@ -114,9 +113,9 @@ export async function controlledTimesheetBatch({ admin, organizationId, userId, 
     if (records.some(record => record.emailedByUserId === userId)) fail("The sender cannot verify their own submission. A separate assigned licensee must check it.", 403);
     confirmed("submissionChecked", "Check the actual sent email and verify recipient, attachments, child list, location, stage, and service month.");
     for (const record of records) if(record.submissionRecordedExternally!==true) await evidence(record.emailEvidenceDocumentId, "Timesheet Sent Email Proof");
-    patch = currentWorkflow ? {jenReviewedAt:now,jenReviewedBy:actor.name,jenReviewedByUserId:userId} : {licenseeVerifiedAt:now,licenseeVerifiedBy:actor.name,licenseeVerifiedByUserId:userId};
+    patch = {licenseeVerifiedAt:now,licenseeVerifiedBy:actor.name,licenseeVerifiedByUserId:userId};
   } else if (action === "receiptBatch") {
-    if (records.some(record => !(currentWorkflow ? (tehachapi ? text(record.emailedAt) : text(record.jenReviewedAt)) : text(record.licenseeVerifiedAt)) || !hasTimesheetSubmission(record))) fail("The assigned licensee must independently verify the sent submission first.");
+    if (records.some(record => !(currentWorkflow ? text(record.emailedAt) : text(record.licenseeVerifiedAt)) || !hasTimesheetSubmission(record))) fail(currentWorkflow ? "Record the actual agency submission first." : "The assigned licensee must independently verify the sent submission first.");
     const reference = text(body.reference);
     if (reference.length < 3 || reference.length > 300) fail("Record the agency's receipt/reference or who confirmed receipt.");
     confirmed("agencyAccepted", "Confirm the correct agency acknowledged receipt of this packet. An email sent checkmark alone is not a receipt.");

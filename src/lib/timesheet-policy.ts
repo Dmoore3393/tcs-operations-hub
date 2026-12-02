@@ -24,16 +24,16 @@ export function timesheetDeadline(period: string, type: string) {
 export function applyTimesheetPolicy(record: Record<string, unknown>, period: string, type: string, locationSlug = "") {
   if (!timesheetPolicyApplies(period)) return record;
   const due = timesheetDeadline(period,type);
-  return {...record,submissionControlVersion:3,workflowOwner:locationSlug==='tehachapi'?'Jennifer':'Danielle',workflowReviewer:locationSlug==='tehachapi'?'':'Jennifer',...(due ? {submissionDueDate:due} : {})};
+  return {...record,submissionControlVersion:3,workflowOwner:locationSlug==='tehachapi'?'Jennifer':'Danielle',workflowReviewer:'',...(due ? {submissionDueDate:due} : {})};
 }
 export function timesheetDeadlineFlag(due: string, submitted: boolean, today: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || submitted || today < due) return '';
   return today === due ? 'Due today' : 'Overdue';
 }
 
-export function timesheetStepLabel(stage:string,currentWorkflow=true, owner="Danielle", reviewer="Jennifer") {
+export function timesheetStepLabel(stage:string,currentWorkflow=true, owner="Danielle", reviewer="") {
   if(!currentWorkflow)return stage;
-  return ({'Location Sign-Off':'Receipt, signatures and dates','Danielle Fill Out':`${owner}: fill out`,'Scan & Send to Jennifer':`${owner}: mark scanned`,'Jennifer Email':`${owner}: submit to agency`,'Licensee Verification':`${reviewer || owner}: final review`,'Complete':reviewer?'Reviewed by Jen':'Submission recorded'} as Record<string,string>)[stage] || stage;
+  return ({'Location Sign-Off':'Receipt, signatures and dates','Danielle Fill Out':`${owner}: fill out`,'Scan & Send to Jennifer':`${owner}: mark scanned`,'Jennifer Email':`${owner}: submit to agency`,'Licensee Verification':`${reviewer || owner}: final review`,'Complete':'Submission recorded'} as Record<string,string>)[stage] || stage;
 }
 
 export function timesheetProcessor(locationSlug:string) { return locationSlug==='tehachapi'?'Jennifer':'Danielle'; }

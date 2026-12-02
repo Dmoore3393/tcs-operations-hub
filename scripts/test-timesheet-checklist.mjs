@@ -54,7 +54,7 @@ test('assignment editor offers separate care, funding, and current-versus-future
 
 test('external scan and email confirmations finish checklist steps without pretending that a document exists',()=>{
  const record={submissionControlVersion:3,directReceivedAt:'time',collectorSigned:true,directDatesAt:'time',completedAt:'time',scannedAt:'time',scanRecordedExternally:true,emailedAt:'time',submissionRecordedExternally:true};
- assert.ok(helper.timesheetChecklist(record).every(Boolean));assert.equal(workflow.timesheetStage(record),'Licensee Verification');
+ assert.ok(helper.timesheetChecklist(record).every(Boolean));assert.equal(workflow.timesheetStage(record),'Complete');
  assert.equal(helper.timesheetChecklist({...record,submissionIssue:{reason:'Needs correction'}})[5],false);
  assert.equal(helper.timesheetChecklist({...record,scanRecordedExternally:false})[4],false);
 });
