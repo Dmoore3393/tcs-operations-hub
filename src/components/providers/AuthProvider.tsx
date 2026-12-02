@@ -1,5 +1,7 @@
 "use client";
 
+import { isRespiteAdministrator } from "@/lib/respite";
+
 import {readStaffActivity,writeStaffActivity,clearStaffActivity,staffIdleExpired} from '@/lib/staff-session-idle';
 import {canApproveChildSchedules} from "@/lib/child-schedule-authority";
 import { isSupabaseConfigured, supabase, supabaseAuthStorageKey } from "@/lib/supabase/client";
@@ -131,6 +133,7 @@ export function canAccessRoute(profile: StaffAccessProfile | null, routePathname
   if (!profile) return false;
   if (pathname === "/inspection-results" || pathname.startsWith("/inspection-results/")) return canUsePopUpInspections(profile) || (profile.is_active && isLicenseeRole(profile.role));
   if (pathname === "/pop-up-inspections" || pathname.startsWith("/pop-up-inspections/")) return canUsePopUpInspections(profile);
+  if (pathname === "/respite" || pathname.startsWith("/respite/")) return isRespiteAdministrator(profile);
   if (pathname === "/timesheets" && isAssignedTimesheetStaff(profile)) return true;
   if (isOwnerRole(profile.role)) return true;
   if (isLicenseeRole(profile.role)) return !ownerOnlyRoutes.has(pathname);
