@@ -343,7 +343,7 @@ export default function TimesheetCommandCenterPage() {
               <label>Service month<select className="tscc-select" aria-label="Checklist service month" value={periodFilter} onChange={event=>setPeriodFilter(event.target.value)}><option>All Periods</option>{periods.map(period=><option key={period}>{period}</option>)}</select></label>
               <label>Program<select className="tscc-select" value={typeFilter} onChange={event=>setTypeFilter(event.target.value)}><option>All Types</option><option value="CCRC">CCRC — Needs Stage</option>{COMMAND_TYPES.map(type=><option key={type}>{type}</option>)}</select></label>
             </div></section>
-            <div className="tscc-deadline-policy" role="status"><strong>Deadline rules</strong><p>CCRC Stage 1, CCCC and DCFS: the 1st of the following month. CCRC Stage 2: the 5th. Red flags remain until the actual agency submission is recorded; Jen’s review is tracked separately.</p><button className="tscc-btn light" disabled={saving} onClick={()=>void runAction({action:"checkAlerts"},"Timesheet deadline alerts checked.")}>Check Red Flags</button></div>
+            <div className="tscc-deadline-policy" role="status"><strong>Deadline rules</strong><p>CCRC Stage 1, CCCC and DCFS: the 1st of the following month. CCRC Stage 2: the 5th. Red flags remain until the actual agency submission is recorded.</p><button className="tscc-btn light" disabled={saving} onClick={()=>void runAction({action:"checkAlerts"},"Timesheet deadline alerts checked.")}>Check Red Flags</button></div>
             <ChildTimesheetChecklist rows={filtered} canDirectIntake={Boolean(data?.actor.canDirectIntake)} canReview={Boolean(data?.actor.canReview)} saving={saving} routes={data?.routes || {}} onAction={runAction} onOpen={id=>setSelected(records.find(record=>record.id===id)||null)} onBatch={id=>{const record=records.find(row=>row.id===id);if(record)setFocusedBatch(timesheetBatchKey(record.servicePeriod,record.locationSlug,record.timesheetType));}} />
             {periodRecords.some(record=>record.submissionControlVersion!==3) && <details className="tscc-workflow-details"><summary>Historical workflow and detailed records</summary>
           <div className="tscc-workflow-wrap">
@@ -541,7 +541,7 @@ function RecordModal({ record, actor, routes, saving, error, locations, onClose,
         <div className="tscc-note">{route?.department || "Department not configured"}<br/><span translate="no" className="contents">{record.departmentEmail || route?.email || "Recipient email is optional"}</span></div>{record.emailedAt && <span className="tscc-chip green">{record.emailedBy} • {record.submittedOn || formatStamp(record.emailedAt)}</span>}
       </StageCard>
 
-      {record.stage === "Complete" && <div className="tscc-stage-card done" style={{textAlign:"center"}}><CheckCircle2 size={28} style={{margin:"0 auto",color:"#2f7652"}}/><h3 style={{justifyContent:"center",marginTop:7}}>Timesheet Complete</h3><p>{tehachapi ? "Jennifer recorded the Tehachapi submission." : "The submission has been reviewed by Jen."}</p></div>}
+      {record.stage === "Complete" && <div className="tscc-stage-card done" style={{textAlign:"center"}}><CheckCircle2 size={28} style={{margin:"0 auto",color:"#2f7652"}}/><h3 style={{justifyContent:"center",marginTop:7}}>Timesheet Complete</h3><p>{tehachapi ? "Jennifer recorded the Tehachapi submission." : "The agency submission has been recorded."}</p></div>}
     </div>
   </div></div>;
 }
