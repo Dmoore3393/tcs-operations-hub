@@ -130,6 +130,7 @@ export default function TourBoardPage() {
   const [activityLead, setActivityLead] = useState<TourBoardLead | null>(null);
   const [activityKind, setActivityKind] = useState<"Reminder" | "Contact" | "Follow-Up">("Follow-Up");
   const [activityNote, setActivityNote] = useState("");
+  const [leadError, setLeadError] = useState("");
   const [notice, setNotice] = useState("");
 
   const [tourWhen, setTourWhen] = useState("");
@@ -227,13 +228,14 @@ export default function TourBoardPage() {
   }
   function saveLead() {
     if (!leadDraft?.parentName.trim()) {
-      setNotice("Enter the parent or guardian’s name. The family last name is optional.");
+      setLeadError("Enter the parent or guardian’s name. The family last name is optional.");
       return;
     }
     if (/^CCRC$/i.test(leadDraft.subsidy.trim())) {
-      setNotice("CCRC must be identified as Stage 1 or Stage 2 before saving.");
+      setLeadError("CCRC must be identified as Stage 1 or Stage 2 before saving.");
       return;
     }
+    setLeadError("");
     const exists = leads.some((item) => item.id === leadDraft.id);
     const draft = normalizeTourLead(leadDraft as any);
     const updated = exists ? draft : { ...draft, activity: [...draft.activity, activity("Inquiry", `Inquiry recorded from ${draft.leadSource} via ${draft.inquiryMethod}.`)] };
@@ -248,6 +250,7 @@ export default function TourBoardPage() {
     setNotice(`${leadDisplayName(updated)} saved to the Tour Board.`);
   }
   function openNewLead() {
+    setLeadError("");
     const defaultLocation = location === "All Locations" ? (availableLocations.find((item) => item !== "All Locations") || "Division") : location;
     setLeadDraft(blankLead(defaultLocation, staffName));
   }
@@ -476,13 +479,13 @@ export default function TourBoardPage() {
       <section className="tour-bottom"><div className="tour-panel"><div className="tour-panel-title"><strong>📅 Upcoming Tours</strong><span>{upcomingTours.length} next</span></div><div className="upcoming-list">{upcomingTours.length===0&&<div className="tour-empty">No upcoming tours scheduled.</div>}{upcomingTours.map(({lead,tour})=><div className="upcoming-row" key={tour.id}><b>{formatShortDate(tour.scheduledAt)}</b><span><strong>{leadDisplayName(lead)}</strong><br/>{formatDateTime(tour.scheduledAt)} • {lead.location} • {tour.conductedBy||"Unassigned"}</span></div>)}</div></div><div className="tour-panel"><div className="tour-panel-title"><strong>🏡 Tour Conversion</strong><span>{touredFamilies} toured</span></div><div className="conversion"><div className="conversion-ring" style={{"--conversion":`${conversion}%`} as any}><strong>{conversion}%</strong></div><div className="conversion-stats"><b>{scoped.length}</b>Total Leads<b>{enrolledCount}</b>Enrolled<b>{scoped.filter(l=>l.stage==="Follow-Up").length}</b>In Follow-Up</div></div></div><div className="tour-panel"><div className="tour-panel-title"><strong>📊 Lead Sources</strong><span>{scoped.length} leads</span></div><div className="source-ring"><div className="source-donut"/><div className="source-list">{sourceCounts.length===0&&<div>No source data yet.</div>}{sourceCounts.map(([source,count])=><div key={source}><span>{source}</span><b>{count}</b></div>)}</div></div></div><div className="tour-panel"><div className="tour-panel-title"><strong>📝 Notes & Follow-Ups</strong><span>{followUps.length} next</span></div><div className="follow-list">{followUps.length===0&&<div className="tour-empty">Nothing waiting for follow-up.</div>}{followUps.map((lead)=><div className="follow-row" key={lead.id}><b style={{color:isPastDue(lead.followUpDate)?"#c7433e":"#a86b14"}}>{formatShortDate(lead.followUpDate)}</b><span><strong>{leadDisplayName(lead)}</strong><br/><span translate="no" className="contents">{lead.nextAction||lead.notes||"Follow up with family"}</span></span></div>)}</div></div></section>
     </div>
 
-    {leadDraft&&<ModalShell title={leads.some(item=>item.id===leadDraft.id)?"Update Family Lead":"Add New Childcare Lead"} subtitle="CRM-style family record: who they are, what they need, what happened last, and what happens next." onClose={()=>setLeadDraft(null)} wide>
+    {leadDraft&&<ModalShell title={leads.some(item=>item.id===leadDraft.id)?"Update Family Lead":"Add New Childcare Lead"} subtitle="CRM-style family record: who they are, what they need, what happened last, and what happens next." onClose={()=>{setLeadError("");setLeadDraft(null);}} wide>
       <div className="tour-crm-form-title">Family & Contact</div>
       <div className="tour-form">
         <Field label="Location"><select value={leadDraft.location} onChange={(e)=>setLeadDraft({...leadDraft,location:e.target.value})}>{availableLocations.filter(item=>item!=="All Locations").map(item=><option key={item}>{item}</option>)}</select></Field>
         <Field label="Pipeline status"><select value={leadDraft.stage} onChange={(e)=>setLeadDraft({...leadDraft,stage:e.target.value as TourBoardStage})}>{[...TOUR_BOARD_COLUMNS,"Declined" as const].map(item=><option key={item}>{item}</option>)}</select></Field>
         <Field label="Family last name (optional)"><input value={leadDraft.familyName} onChange={(e)=>setLeadDraft({...leadDraft,familyName:e.target.value})} placeholder="Family last name"/></Field>
-        <Field label="Parent / guardian"><input value={leadDraft.parentName} onChange={(e)=>setLeadDraft({...leadDraft,parentName:e.target.value})}/></Field>
+        <Field label="Parent / guardian (required)"><input value={leadDraft.parentName} onChange={(e)=>setLeadDraft({...leadDraft,parentName:e.target.value})}/></Field>
         <Field label="Phone"><input value={leadDraft.phone} onChange={(e)=>setLeadDraft({...leadDraft,phone:e.target.value})}/></Field>
         <Field label="Email"><input type="email" value={leadDraft.email} onChange={(e)=>setLeadDraft({...leadDraft,email:e.target.value})}/></Field>
         <Field label="Best contact time"><ChoiceSelect label="Best contact time" allowCustom options={["Morning","Afternoon","Evening","Any time"]} value={leadDraft.bestContactTime} onChange={bestContactTime=>setLeadDraft({...leadDraft,bestContactTime})}/></Field>
@@ -516,7 +519,8 @@ export default function TourBoardPage() {
         {leadDraft.stage==="Waitlist"&&<Field label="Waitlist reason" full><textarea value={leadDraft.waitlistReason} onChange={(e)=>setLeadDraft({...leadDraft,waitlistReason:e.target.value})}/></Field>}
         {leadDraft.stage==="Declined"&&<Field label="Why they did not enroll" full><textarea value={leadDraft.declinedReason} onChange={(e)=>setLeadDraft({...leadDraft,declinedReason:e.target.value})} placeholder="Price, hours, no space, chose another provider, unable to reach, subsidy issue..."/></Field>}
       </div>
-      <div className="tour-modal-actions"><button className="tour-cancel" onClick={()=>setLeadDraft(null)}>Cancel</button><button className="tour-save" onClick={saveLead}>Save Lead</button></div>
+      {leadError && <p role="alert" className="my-3 rounded-lg bg-red-50 p-3 font-semibold text-red-900">{leadError}</p>}
+      <div className="tour-modal-actions"><button className="tour-cancel" onClick={()=>{setLeadError("");setLeadDraft(null);}}>Cancel</button><button className="tour-save" onClick={saveLead}>Save Lead</button></div>
     </ModalShell>}
 
     {scheduleLead&&<ModalShell title={`Schedule Tour • ${leadDisplayName(scheduleLead)}`} subtitle="Every scheduled tour stays in the family's history, even if they reschedule or do not show." onClose={()=>setScheduleLead(null)}><div className="tour-form"><Field label="Tour date & time" full><input type="datetime-local" value={tourWhen} onChange={(e)=>setTourWhen(e.target.value)}/></Field><Field label="Who will give the tour" full><StaffNameSelect label="Who will give the tour" value={tourHost} onChange={setTourHost}/></Field><Field label="Scheduling notes" full><textarea value={tourScheduleNote} onChange={(e)=>setTourScheduleNote(e.target.value)} placeholder="Anything the tour host should know before the family arrives..."/></Field></div><div className="tour-modal-actions"><button className="tour-cancel" onClick={()=>setScheduleLead(null)}>Cancel</button><button className="tour-save" onClick={saveSchedule}>Schedule Tour</button></div></ModalShell>}
