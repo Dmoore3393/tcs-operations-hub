@@ -128,6 +128,7 @@ export async function GET(request: Request) {
       if (!actor.canViewAll && actor.collectorSlug !== slug) continue;
       const rawRecord = asObject(row.record_data);
       const type = normalizeType(rawRecord.timesheetType ?? rawRecord.fundingSource ?? row.funding_source);
+      if (type === "Respite") continue;
       const record = applyTimesheetPolicy(rawRecord, asText(row.service_period), type, slug);
       const handoffAt = timesheetHandoff(record);
       const emailedAt = asText(record.emailedAt) || asText(record.emailedByJenniferAt);
@@ -302,12 +303,11 @@ export async function POST(request: Request) {
         if (!timesheetChildEligible(child.enrollment_status, childData, servicePeriod)) continue;
         const subsidy = asText(childData.subsidy).trim();
         const subsidyLower = subsidy.toLowerCase();
-        if (!subsidy || subsidyLower.includes("private") || subsidyLower.includes("cash")) continue;
+        if (!subsidy || subsidyLower.includes("private") || subsidyLower.includes("cash") || normalizeType(subsidy) === "Respite") continue;
 
         let timesheetType = "";
         if (subsidyLower.includes("dcfs")) timesheetType = "DCFS";
         else if (subsidyLower.includes("cccc")) timesheetType = "CCCC";
-        else if (subsidyLower.includes("respite")) timesheetType = "Respite";
         else if (subsidyLower.includes("ccrc")) timesheetType = normalizeType(subsidy);
         if (!timesheetType) continue;
 
@@ -387,7 +387,7 @@ export async function POST(request: Request) {
 
     if (action === "saveRoute") {
       const timesheetType = normalizeType(body.timesheetType);
-      if (!COMMAND_TYPES.some((item) => item === timesheetType)) return Response.json({ error: "Choose CCRC Stage 1, CCRC Stage 2, CCCC, DCFS, or Respite." }, { status: 400 });
+      if (!COMMAND_TYPES.some((item) => item === timesheetType)) return Response.json({ error: "Choose CCRC Stage 1, CCRC Stage 2, CCCC, or DCFS." }, { status: 400 });
       const department = asText(body.department).trim();
       const email = asText(body.email).trim();
       if (!department || department.length > 200 || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email) || email.length > 254 || !asBool(body.routingVerified)) return Response.json({ error: "Enter the verified department and a single exact submission email, then confirm the route against the agency instructions." }, { status: 400 });
@@ -453,7 +453,10 @@ export async function POST(request: Request) {
     if (!location) return Response.json({ error: "Timesheet location not found." }, { status: 404 });
     const slug = asText(location.slug);
     if (!actor.canViewAll && actor.collectorSlug !== slug) return Response.json({ error: "You cannot access this timesheet." }, { status: 403 });
-    const current = applyTimesheetPolicy(asObject(row.record_data),asText(row.service_period),normalizeType(asObject(row.record_data).timesheetType ?? row.funding_source),slug);
+    const stored = asObject(row.record_data);
+    const type = normalizeType(stored.timesheetType ?? stored.fundingSource ?? row.funding_source);
+    if (type === "Respite") return Response.json({ error: "This form is outside regular Timesheets." }, { status: 404 });
+    const current = applyTimesheetPolicy(stored, asText(row.service_period), type, slug);
     if (timesheetPolicyApplies(asText(row.service_period)) && (!canProcessTimesheet(actor,slug))) return Response.json({error:"Jennifer processes Tehachapi forms; Danielle processes the other locations."},{status:403});
 
     async function save(patch: DbRow, auditAction: string) {
@@ -484,7 +487,7 @@ export async function POST(request: Request) {
       if (!canProcessTimesheet(actor,slug)) return Response.json({error:"Only the assigned processor can change timesheet assignments."},{status:403});
       const scope = asText(body.scope);
       const type = asText(body.timesheetType);
-      if (!["both","form","profile"].includes(scope) || !(COMMAND_TYPES.some(item => item === type) || (scope === "profile" && type === "Cash Pay"))) return Response.json({error:"Choose the scope and a valid funding program."},{status:400});
+      if (!["both","form","profile"].includes(scope) || !(COMMAND_TYPES.some(item => item === type) || (scope === "profile" && (type === "Cash Pay" || type === "Respite")))) return Response.json({error:"Choose the scope and a valid funding program."},{status:400});
       if (!locations.some(site => site.id === body.careLocationId) || !locations.some(site => site.id === body.fundingLocationId)) return Response.json({error:"Choose active TCS care and funding locations."},{status:400});
       if (!body.expectedUpdatedAt || !body.expectedChildUpdatedAt) return Response.json({error:"Refresh the form before saving its assignment."},{status:409});
       const result = await admin.rpc("change_timesheet_assignment", {
@@ -500,7 +503,7 @@ export async function POST(request: Request) {
       if (!(actor.collectorSlug === slug || actor.isDynasty || actor.isDanielle || actor.isJennifer)) return Response.json({ error: "You cannot classify this timesheet." }, { status: 403 });
       if ((asText(current.scanDocumentId) || asText(current.scannedAt)) || asText(current.emailedAt) || asText(current.sentToJenniferAt) || asText(current.licenseeApprovalFingerprint) || stage(current) === "Complete") return Response.json({ error: "Flag and reopen a submitted batch before reclassifying it." }, { status: 400 });
       const type = normalizeType(body.timesheetType);
-      if (!COMMAND_TYPES.some((item) => item === type)) return Response.json({ error: "Choose CCRC Stage 1, CCRC Stage 2, CCCC, DCFS, or Respite." }, { status: 400 });
+      if (!COMMAND_TYPES.some((item) => item === type)) return Response.json({ error: "Choose CCRC Stage 1, CCRC Stage 2, CCCC, or DCFS." }, { status: 400 });
       const changedCompletedForm = type !== normalizeType(current.timesheetType ?? current.fundingSource ?? row.funding_source) && asText(current.completedAt);
       await save({ timesheetType: type, fundingSource: type, ...(changedCompletedForm ? { certificateVerified: false, completedAt: "", completedBy: "" } : {}) }, "SET_TYPE");
       return Response.json({ ok: true });
