@@ -30,12 +30,11 @@ export function hasTimesheetSubmission(record:TimesheetData){return Boolean(text
 export function timesheetStage(record: TimesheetData) {
   if (record.submissionIssue && typeof record.submissionIssue === "object") return "Correction Required";
   if (record.submissionControlVersion === 3) {
-    if (record.submittedOn && hasTimesheetSubmission(record)) return (record.workflowOwner === "Jennifer" && record.workflowReviewer === "") || text(record.jenReviewedAt) ? "Complete" : "Licensee Verification";
+    if (record.submittedOn && hasTimesheetSubmission(record)) return "Complete";
     if (!text(record.directReceivedAt) || !signedTimesheet(record) || !text(record.directDatesAt)) return "Location Sign-Off";
     if (!text(record.completedAt)) return "Danielle Fill Out";
     if (!hasTimesheetScan(record)) return "Scan & Send to Jennifer";
     if (!hasTimesheetSubmission(record)) return "Jennifer Email";
-    if (!(record.workflowOwner === "Jennifer" && record.workflowReviewer === "") && !text(record.jenReviewedAt)) return "Licensee Verification";
     return "Complete";
   }
   if (!signedTimesheet(record)) return "Location Sign-Off";
