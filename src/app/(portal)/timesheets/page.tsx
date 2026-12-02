@@ -2,7 +2,7 @@
 
 import "./timesheet-command.css";
 import "./timesheet-controls.css";
-import { timesheetBatchKey, timesheetRouteKey, batchOverdue } from "@/lib/timesheet-workflow";
+import { timesheetBatchKey, timesheetRouteKey, batchOverdue, TIMESHEET_TYPES } from "@/lib/timesheet-workflow";
 import SubmissionBatchControls, { type SubmissionRecord, type SubmissionRoute } from "@/components/timesheets/SubmissionBatchControls";
 import TimesheetAssignmentEditor, {type AssignmentRecord} from "@/components/timesheets/TimesheetAssignmentEditor";
 import ChildTimesheetChecklist from "@/components/timesheets/ChildTimesheetChecklist";
@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-const COMMAND_TYPES = ["CCRC Stage 1", "CCRC Stage 2", "CCCC", "DCFS", "Respite"] as const;
+const COMMAND_TYPES = TIMESHEET_TYPES;
 type CommandType = (typeof COMMAND_TYPES)[number];
 type CommandTypeValue = CommandType | "CCRC";
 
@@ -412,7 +412,7 @@ export default function TimesheetCommandCenterPage() {
             </div>
 
             <section className="tscc-panel tscc-records">
-              <div className="tscc-panel-head"><div><h2>Submission Batches by Location & Program</h2><p>CCRC Stage 1, CCRC Stage 2, CCCC, and DCFS stay separate for each location and service month. Respite is separate when applicable.</p></div></div>
+              <div className="tscc-panel-head"><div><h2>Submission Batches by Location & Program</h2><p>CCRC Stage 1, CCRC Stage 2, CCCC, and DCFS stay separate for each location and service month.</p></div></div>
               <div className="tscc-panel-body tscc-batch-grid">
                 {batches.map(([key, rows]) => <SubmissionBatchControls key={`${key}:${rows.map(row => row.updatedAt).join("|")}`} rows={rows} actor={data?.actor} routes={data?.routes} saving={saving} onAction={runAction} />)}
                 {!batches.length && <div className="tscc-empty">No submission batches for these filters.</div>}
@@ -426,7 +426,7 @@ export default function TimesheetCommandCenterPage() {
 
             <div className="tscc-grid">
               <QueuePanel title="Scan Queue" helper="Danielle scans completed paperwork elsewhere and marks it scanned here." icon={<ScanLine size={16}/>} rows={scopedRecords.filter((record) => record.stage === "Scan & Send to Jennifer")} onOpen={setSelected} />
-              <QueuePanel title="Jennifer Department Email Queue" helper="Jennifer is the final sender to the configured department for CCRC Stage 1, CCRC Stage 2, CCCC, DCFS, and Respite." icon={<Mail size={16}/>} rows={scopedRecords.filter((record) => record.stage === "Jennifer Email")} onOpen={setSelected} />
+              <QueuePanel title="Jennifer Department Email Queue" helper="Jennifer is the final sender to the configured department for CCRC Stage 1, CCRC Stage 2, CCCC, and DCFS." icon={<Mail size={16}/>} rows={scopedRecords.filter((record) => record.stage === "Jennifer Email")} onOpen={setSelected} />
             </div>
 
             <section className="tscc-panel tscc-records">
