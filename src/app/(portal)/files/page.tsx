@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import MainLayout from "@/components/layout/MainLayout";
 import { useAuth } from "@/components/providers/AuthProvider";
 import LocationFilesPanel from "@/components/files/LocationFilesPanel";
+import LocationCorrectionTasks from "@/components/files/LocationCorrectionTasks";
 import LegacyFilesPage from "@/components/files/LegacyFilesPage";
 
 export default function FilesPage() {
@@ -22,6 +23,10 @@ export default function FilesPage() {
    <Link href="/files/legacy" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-slate-300 px-4 py-2 font-bold">Earlier file items & document vault</Link>
    <p className="mt-2 text-sm text-slate-600">Existing documents and previous tracking items are retained there. They have not been copied into every location or marked complete.</p>
   </header>
+  {isLocationLicensee && <details className="rounded-2xl border border-emerald-200 bg-white">
+   <summary className="min-h-12 cursor-pointer px-4 py-3 text-base font-black text-emerald-950">My assigned file corrections</summary>
+   <div className="p-2 sm:p-4"><LocationCorrectionTasks /></div>
+  </details>}
   <LocationFilesPanel initialKind={initialKind} />
   <Link href="/files/legacy" className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 py-2 font-bold">Earlier file items & document vault</Link>
  </div></MainLayout>;
