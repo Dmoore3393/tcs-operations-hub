@@ -15,7 +15,7 @@ export function timesheetAlertsForRows(forms:Row[],children:Row[],today:string,p
   const alerts=new Map<string,{type:string;status:string;count:number;owner?:string}>();
   const add=(type:string,status:string,tehachapi=false)=>{const key=`${period}:${type}:${status}:${tehachapi}`;const current=alerts.get(key);alerts.set(key,{type,status,count:(current?.count||0)+1,...(tehachapi?{owner:'Jennifer'}:{})});};
   const rows=forms.filter(row=>row.service_period===period);
-  for(const row of rows){const data=object(row.record_data),type=timesheetType(data.timesheetType??row.funding_source);const submitted=Boolean(hasTimesheetSubmission(data)&&!data.submissionIssue);const flag=timesheetDeadlineFlag(timesheetDeadline(period,type)||text(data.submissionDueDate),submitted,today);const tehachapi=row.locationSlug==='tehachapi';if(data.submissionIssue)add(type,'Correction required',tehachapi);else if(flag)add(type,flag,tehachapi);}
+  for(const row of rows){const data=object(row.record_data),type=timesheetType(data.timesheetType??data.fundingSource??row.funding_source);if(type==='Respite')continue;const submitted=Boolean(hasTimesheetSubmission(data)&&!data.submissionIssue);const flag=timesheetDeadlineFlag(timesheetDeadline(period,type)||text(data.submissionDueDate),submitted,today);const tehachapi=row.locationSlug==='tehachapi';if(data.submissionIssue)add(type,'Correction required',tehachapi);else if(flag)add(type,flag,tehachapi);}
   const existing=new Set(rows.map(row=>text(row.child_id)));
   for(const child of children){
     const data=object(child.record_data);if(existing.has(text(child.id))||!timesheetChildEligible(child.enrollment_status,data,period))continue;
