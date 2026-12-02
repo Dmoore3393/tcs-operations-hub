@@ -1,6 +1,6 @@
 import { locationFromSlug, normalizeLocation } from "@/lib/location-config";
 import { requireStaff, staffErrorResponse } from "@/lib/server/require-staff";
-import { normalizeTourLead, type TourBoardLead } from "@/lib/tour-board";
+import { normalizeTourLead } from "@/lib/tour-board";
 
 const pacificClock = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Los_Angeles",
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       for (const row of leads) {
         const location = visibleSites.get(row.location_id);
         if (!location) continue;
-        const lead = normalizeTourLead(row.record_data as Partial<TourBoardLead>);
+        const lead = normalizeTourLead((row.record_data ?? {}) as Parameters<typeof normalizeTourLead>[0]);
         for (const visit of lead.tourHistory) {
           const scheduledAt = visit.scheduledAt.slice(0, 16);
           if (visit.status === "Scheduled" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt) && scheduledAt >= now) {
