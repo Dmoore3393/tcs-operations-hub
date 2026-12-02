@@ -297,7 +297,7 @@ export default function TimesheetCommandCenterPage() {
             <div className="tscc-hero-copy">
               <p className="tscc-kicker">Operations / Compliance / Children / Brighter Tomorrows</p>
               <h1>Timesheet Workflow</h1>
-              <p className="tscc-subtitle">Jennifer processes and submits Tehachapi timesheets. Danielle handles the other locations, with Jen reviewing afterward.</p>
+              <p className="tscc-subtitle">Jennifer processes and submits Tehachapi timesheets. Danielle handles the other locations.</p>
               <div className="tscc-hero-actions">
                 {data?.actor.canCreateBatch && <><label style={{display:"grid",gap:4}}>Service month<input type="month" min="2026-11" aria-label="Create batch service month" style={{fontSize:16,minHeight:44,color:"#132b20",background:"white",borderRadius:8,padding:8}} value={batchMonth} onChange={e => setBatchMonth(e.target.value)} /></label><button className="tscc-btn primary" disabled={saving || !batchPeriod} onClick={() => { setPeriodFilter(batchPeriod); void runAction({ action: "createBatch", servicePeriod: batchPeriod }, `${batchPeriod} checklist created from active children and explicitly confirmed prior-month children. Review the roster against your forms.`); }}><Plus size={15}/> Add Missing {batchPeriod || "Selected Month"} Forms</button></>}
                 {data?.actor.canManageRoutes && <button className="tscc-btn" onClick={() => setShowRoutes(true)}><Settings2 size={15}/> Department Routing</button>}
@@ -306,7 +306,7 @@ export default function TimesheetCommandCenterPage() {
             </div>
             <div className="tscc-live-card">
               <div className="tscc-live-row"><strong>Live Database</strong><span className="tscc-live-dot" /></div>
-              <small>Tehachapi: Jennifer Thomason. Other locations: Danielle Moore, with Jennifer’s final review. Stage 1, CCCC and DCFS are due on the 1st of the following month; Stage 2 on the 5th.</small>
+              <small>Tehachapi: Jennifer Thomason. Other locations: Danielle Moore. Stage 1, CCCC and DCFS are due on the 1st of the following month; Stage 2 on the 5th.</small>
             </div>
           </header>
 
@@ -337,7 +337,7 @@ export default function TimesheetCommandCenterPage() {
             {(message || error) && <div className="tscc-alert"><span>{error ? `⚠ ${error}` : `✓ ${message}`}</span><button onClick={() => { setMessage(""); setError(""); }}><X size={14}/></button></div>}
 
             {records.some(record => record.stage !== "Complete" && record.servicePeriod !== currentServicePeriod()) && <div className="tscc-alert"><span>Earlier months still have open submissions. They need follow-up even when another month is selected.</span><button className="tscc-btn" onClick={() => { setPeriodFilter("All Periods"); setLocationFilter("All Locations"); setTypeFilter("All Types"); }}>Show All Months</button></div>}
-            {records.some(record => batchOverdue([{ ...record }])) && <div className="tscc-alert"><span>Overdue submissions need follow-up. Record the actual submission proof and any required final review.</span></div>}
+            {records.some(record => batchOverdue([{ ...record }])) && <div className="tscc-alert"><span>Overdue submissions need follow-up. Record the actual submission proof.</span></div>}
             <section className="tscc-panel"><div className="tscc-panel-head"><div><h2>Choose the forms you are processing</h2><p>Keep each service month, funding location and program separate.</p></div></div><div className="tscc-panel-body tscc-toolbar">
               <label>Search child<input className="tscc-input" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Child name" /></label>
               <label>Service month<select className="tscc-select" aria-label="Checklist service month" value={periodFilter} onChange={event=>setPeriodFilter(event.target.value)}><option>All Periods</option>{periods.map(period=><option key={period}>{period}</option>)}</select></label>
@@ -541,7 +541,6 @@ function RecordModal({ record, actor, routes, saving, error, locations, onClose,
         <div className="tscc-note">{route?.department || "Department not configured"}<br/><span translate="no" className="contents">{record.departmentEmail || route?.email || "Recipient email is optional"}</span></div>{record.emailedAt && <span className="tscc-chip green">{record.emailedBy} • {record.submittedOn || formatStamp(record.emailedAt)}</span>}
       </StageCard>
 
-      {ownerWorkflow && !tehachapi && <StageCard number={7} title="Jen’s Final Review" helper="Jen checks the actual submitted packet, recipient, attachments and service month in the submission batch controls." done={Boolean(record.jenReviewedAt)} current={record.stage === "Licensee Verification"} icon={<ClipboardCheck size={16}/>}><p>{record.jenReviewedAt ? `Reviewed ${formatStamp(record.jenReviewedAt)}` : "Waiting for Jen’s review after Danielle submits."}</p></StageCard>}
       {record.stage === "Complete" && <div className="tscc-stage-card done" style={{textAlign:"center"}}><CheckCircle2 size={28} style={{margin:"0 auto",color:"#2f7652"}}/><h3 style={{justifyContent:"center",marginTop:7}}>Timesheet Complete</h3><p>{tehachapi ? "Jennifer recorded the Tehachapi submission." : "The submission has been reviewed by Jen."}</p></div>}
     </div>
   </div></div>;
