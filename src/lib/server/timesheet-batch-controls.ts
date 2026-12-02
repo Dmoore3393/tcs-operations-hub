@@ -16,6 +16,7 @@ export async function controlledTimesheetBatch({ admin, organizationId, userId, 
 }) {
   const action = text(body.action);
   const type = timesheetType(body.timesheetType);
+  if (type === "Respite") fail("Respite care is outside regular Timesheets.");
   const period = text(body.servicePeriod);
   if (!period || period.length > 40 || (!TIMESHEET_TYPES.some(item => item === type) && !["flagBatch", "reopenBatch", "setDeadline"].includes(action))) fail("Choose the service month and exact program, including the CCRC stage.");
   const location = locations.find(item => item.slug === body.locationSlug);
