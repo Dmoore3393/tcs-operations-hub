@@ -15,17 +15,17 @@ test('October deadlines start November 1 and stage 2 stays due November 5',()=>{
  assert.equal(p.timesheetDeadline('October 2026','Respite'),'');assert.equal(p.timesheetDeadline('September 2026','CCCC'),'');
  assert.equal(p.timesheetDeadlineFlag('2026-11-01',false,'2026-11-01'),'Due today');assert.equal(p.timesheetDeadlineFlag('2026-11-01',false,'2026-11-02'),'Overdue');assert.equal(p.timesheetDeadlineFlag('2026-11-05',false,'2026-11-01'),'');assert.equal(p.timesheetDeadlineFlag('2026-11-01',true,'2026-11-02'),'');assert.equal(p.timesheetDeadlineFlag('unknown',false,'2026-11-02'),'');
 });
-test('current forms require Danielle steps followed by Jen review, without old staff gates',()=>{
+test('current forms complete when Danielle records submission',()=>{
  let r=p.applyTimesheetPolicy({},'October 2026','CCCC');assert.equal(w.timesheetStage(r),'Location Sign-Off');
  Object.assign(r,{directReceivedAt:'time',directSignaturesAt:'time',directDatesAt:'time',collectorSigned:true});assert.equal(w.timesheetStage(r),'Danielle Fill Out');
- r.completedAt='time';assert.equal(w.timesheetStage(r),'Scan & Send to Jennifer');r.scanDocumentId='scan';r.scannedAt='time';assert.equal(w.timesheetStage(r),'Jennifer Email');r.emailEvidenceDocumentId='proof';r.emailedAt='time';assert.equal(w.timesheetStage(r),'Licensee Verification');r.jenReviewedAt='time';assert.equal(w.timesheetStage(r),'Complete');
+ r.completedAt='time';assert.equal(w.timesheetStage(r),'Scan & Send to Jennifer');r.scanDocumentId='scan';r.scannedAt='time';assert.equal(w.timesheetStage(r),'Jennifer Email');r.emailEvidenceDocumentId='proof';r.emailedAt='time';assert.equal(w.timesheetStage(r),'Complete');
  assert.equal(r.dynastyReviewedAt,undefined);assert.equal(r.licenseeApprovedAt,undefined);assert.equal(r.emailedByJenniferAt,undefined);
 });
 const form=(id,type,extra={})=>({child_id:id,service_period:'November 2026',funding_source:type,record_data:{timesheetType:type,...extra}});
 test('deadline red flags include missing eligible forms and do not guess Respite or blank funding',()=>{
  const forms=[form('one','CCRC Stage 1'),form('two','CCRC Stage 2'),form('three','CCCC',{emailedAt:'time',emailEvidenceDocumentId:'proof'})];
  const children=[{id:'missing',enrollment_status:'Active',record_data:{subsidy:'DCFS'}},{id:'not-started',enrollment_status:'Active',record_data:{subsidy:'CCCC',neverStartedCare:true}},{id:'respite',enrollment_status:'Active',record_data:{subsidy:'Respite'}},{id:'blank',enrollment_status:'Active',record_data:{}},{id:'new',enrollment_status:'Active',record_data:{subsidy:'CCCC',plannedStartDate:'2026-12-03'}}];
- const found=alerts.timesheetAlertsForRows(forms,children,'2026-12-01','November 2026');assert.deepEqual(found.map(a=>`${a.type}:${a.status}:${a.count}`).sort(),['CCCC:Jen review:1','CCRC Stage 1:Due today:1','DCFS:Due today:1']);
+ const found=alerts.timesheetAlertsForRows(forms,children,'2026-12-01','November 2026');assert.deepEqual(found.map(a=>`${a.type}:${a.status}:${a.count}`).sort(),['CCRC Stage 1:Due today:1','DCFS:Due today:1']);
  const later=alerts.timesheetAlertsForRows(forms,children,'2026-12-06','November 2026');assert.ok(later.some(a=>a.type==='CCRC Stage 2'&&a.status==='Overdue'));
 });
 test('scheduled alerts reach only same-organization Danielle and Jen, once daily per program',async()=>{
