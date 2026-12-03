@@ -32,6 +32,8 @@ before(async()=>{
  create function is_tcs_licensee() returns boolean language sql stable as $$select exists(select 1 from staff_access where user_id=auth.uid() and is_active and role='Location Licensee')$$;
  create function can_access_location(uuid) returns boolean language sql stable as $$select is_tcs_owner() or exists(select 1 from staff_location_assignments where user_id=auth.uid() and location_id=$1)$$;`);
  const name=(await readdir('supabase/migrations')).find(name=>name.endsWith('_daily_transport_plans.sql'));await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
+ const batchMigration=(await readdir('supabase/migrations')).find(name=>name.endsWith('_save_school_transport_day.sql'));
+ await db.exec(await readFile('supabase/migrations/'+batchMigration,'utf8'));
  await db.exec('create function public.transport_driver_lane(uuid,jsonb,uuid) returns uuid language sql as $$select null::uuid$$');
  const reasonMigration=(await readdir('supabase/migrations')).find(name=>name.endsWith('_daily_transport_absence_reasons.sql'));await db.exec(await readFile('supabase/migrations/'+reasonMigration,'utf8'));
 });
@@ -167,4 +169,24 @@ test('driver assignment view lists only their absent children and does not show 
  assert.match(text,/Synthetic Assigned Child/);assert.doesNotMatch(text,/Synthetic Other Child|No routes assigned/);assert.match(text,/No transportation — out sick/);assert.ok(!nodes.some(node=>node?.type==='button'));
  let restored;nodes=flatten(Callouts({stops:[stops[0]],date:day,canRestore:true,onRestore:route=>restored=route}));nodes.find(node=>node?.type==='button').props.onClick();assert.equal(restored.id,1);
  nodes=flatten(Callouts({stops:[stops[0]],date:day,canRestore:true,saving:true,onRestore:()=>{}}));assert.equal(nodes.find(node=>node?.type==='button').props.disabled,true);
+});
+
+test('school batch saves only edited rows and rolls back when a later route is stale',async()=>{
+ const writerMigration=(await readdir('supabase/migrations')).find(name=>name.endsWith('_explicit_daily_transport_and_selected_dropoff.sql'));
+ const writerSql=await readFile('supabase/migrations/'+writerMigration,'utf8');
+ await db.exec(writerSql.split('-- One explicit selection')[0]);
+ await db.query("update transportation_routes set record_data=record_data||jsonb_build_object('school','Synthetic School') where id in ($1,$2)",[r1,r2]);
+ const first={routeId:r1,action:'save',plan:{school:'Synthetic School',pickup:'14:30'},expectedVersion:0};
+ const second={routeId:r2,action:'skip',plan:{},expectedVersion:0};
+ const batch=(actor,changes)=>db.query('select save_school_transport_day($1,$2,$3,$4,$5) as changed',[org,actor,day,'Synthetic School',JSON.stringify(changes)]);
+ await assert.rejects(batch(owner,[first,{...second,expectedVersion:1}]),/changed/);
+ await assert.rejects(batch(owner,[first,{...second,routeId:r3}]),/changed schools/);
+ await assert.rejects(batch(licensee,[first,second]),/Only administration/);
+ assert.equal((await db.query('select * from transportation_day_stops')).rows.length,0);
+ assert.equal((await batch(owner,[first,second])).rows[0].changed,2);
+ const stops=(await db.query('select route_id,service_date,plan_data,called_out from transportation_day_stops order by route_id')).rows;
+ assert.deepEqual(stops.map(row=>row.route_id),[r1,r2]);
+ assert.equal(stops[0].plan_data.pickup,'14:30');
+ assert.equal(stops[0].called_out,false);
+ assert.equal(stops[1].called_out,true);
 });
