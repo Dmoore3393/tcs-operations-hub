@@ -19,9 +19,24 @@ export function useTransportDay<T extends DayRoute>(routes:T[],date:string){
  const callouts=useMemo(()=>ready?transportDayCallouts(routes,payload.stops,date):[],[ready,routes,payload.stops,date]);
  const sourceFor=(route:DayRoute)=>payload.sources.find(source=>source.legacy_id===String(route.id));
  const stopFor=(route:DayRoute)=>payload.stops.find(stop=>stop.service_date===date&&String(stop.snapshot.id)===String(route.id));
- async function change(route:DayRoute,action:'save'|'skip'|'callout'|'restore',plan:Partial<DayRoute>={},expectedVersion=stopFor(route)?.version||0,reason:TransportCalloutReason='no_transportation'){
-  if(!token||!ready||changing.current)return false;const source=sourceFor(route);if(!source){setActionError('This route needs to finish syncing before it can be changed. Refresh and try again.');return false;}
-  changing.current=true;setSaving(true);setActionError('');try{await hubRequest('/api/transportation-day',token,{method:'POST',body:JSON.stringify({routeId:source.id,date,action,plan,expectedVersion,reason})});await load();return true;}catch(reason){setActionError(reason instanceof Error?reason.message:'Could not update daily transportation.');return false;}finally{changing.current=false;setSaving(false);}
+ async function send(fields:Record<string,unknown>){
+  if(!token||!ready||changing.current)return false;
+  changing.current=true;setSaving(true);setActionError('');
+  try{
+   await hubRequest('/api/transportation-day',token,{method:'POST',body:JSON.stringify({date,...fields})});
+   await load();return true;
+  }catch(reason){setActionError(reason instanceof Error?reason.message:'Could not update daily transportation.');return false;}
+  finally{changing.current=false;setSaving(false);}
  }
- return {ready,error,actionError,saving,activeRoutes,callouts,drivers:payload.drivers||noDrivers,stops:payload.stops.filter(stop=>stop.service_date===date),canPlan:payload.canPlan,canCallOut:payload.canCallOut,sourceFor,stopFor,change,refresh:load};
+ async function change(route:DayRoute,action:'save'|'skip'|'callout'|'restore',plan:Partial<DayRoute>={},expectedVersion=stopFor(route)?.version||0,reason:TransportCalloutReason='no_transportation'){
+  const source=sourceFor(route);
+  if(!source){setActionError('This route needs to finish syncing before it can be changed. Refresh and try again.');return false;}
+  return send({routeId:source.id,action,plan,expectedVersion,reason});
+ }
+ async function saveSchool(school:string,changes:{route:DayRoute;action:'save'|'skip';plan:Partial<DayRoute>;expectedVersion:number}[]){
+  const batch=changes.map(({route,...change})=>({...change,routeId:sourceFor(route)?.id}));
+  if(batch.some(change=>!change.routeId)){setActionError('A route needs to finish syncing. Refresh and try again.');return false;}
+  return send({action:'save_school',school,changes:batch});
+ }
+ return {ready,error,actionError,saving,activeRoutes,callouts,drivers:payload.drivers||noDrivers,stops:payload.stops.filter(stop=>stop.service_date===date),canPlan:payload.canPlan,canCallOut:payload.canCallOut,sourceFor,stopFor,change,saveSchool,refresh:load};
 }
