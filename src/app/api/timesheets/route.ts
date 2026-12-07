@@ -1,4 +1,4 @@
-import { TIMESHEET_TYPES, timesheetType as normalizeType, signedTimesheet as signed, timesheetStage as stage, timesheetHandoff, timesheetRouteKey, timesheetChildEligible } from "@/lib/timesheet-workflow";
+import { TIMESHEET_TYPES, timesheetType as normalizeType, signedTimesheet as signed, timesheetStage as stage, timesheetHandoff, timesheetRouteKey, timesheetChildEligible, timesheetFormInScope } from "@/lib/timesheet-workflow";
 import { requireStaff, staffErrorResponse } from "@/lib/server/require-staff";
 import { tcsLocationSlug } from "@/lib/server/location-slug";
 import { BATCH_ACTIONS, controlledTimesheetBatch } from "@/lib/server/timesheet-batch-controls";
@@ -128,7 +128,7 @@ export async function GET(request: Request) {
       if (!actor.canViewAll && actor.collectorSlug !== slug) continue;
       const rawRecord = asObject(row.record_data);
       const type = normalizeType(rawRecord.timesheetType ?? rawRecord.fundingSource ?? row.funding_source);
-      if (type === "Respite") continue;
+      if (type === "Respite" || !timesheetFormInScope(asObject(children.get(asText(row.child_id))?.record_data), rawRecord)) continue;
       const record = applyTimesheetPolicy(rawRecord, asText(row.service_period), type, slug);
       const handoffAt = timesheetHandoff(record);
       const emailedAt = asText(record.emailedAt) || asText(record.emailedByJenniferAt);
@@ -456,6 +456,11 @@ export async function POST(request: Request) {
     const stored = asObject(row.record_data);
     const type = normalizeType(stored.timesheetType ?? stored.fundingSource ?? row.funding_source);
     if (type === "Respite") return Response.json({ error: "This form is outside regular Timesheets." }, { status: 404 });
+    if (row.child_id) {
+      const child = await admin.from("children").select("record_data").eq("organization_id", profile.organization_id).eq("id", row.child_id).maybeSingle();
+      if (child.error) throw child.error;
+      if (!timesheetFormInScope(asObject(child.data?.record_data), stored)) return Response.json({ error: "This form is outside regular Timesheets." }, { status: 404 });
+    }
     const current = applyTimesheetPolicy(stored, asText(row.service_period), type, slug);
     if (timesheetPolicyApplies(asText(row.service_period)) && (!canProcessTimesheet(actor,slug))) return Response.json({error:"Jennifer processes Tehachapi forms; Danielle processes the other locations."},{status:403});
 

@@ -2,7 +2,7 @@ export const TIMESHEET_TYPES = ["CCRC Stage 1", "CCRC Stage 2", "CCCC", "DCFS"] 
 export type TimesheetData = Record<string, unknown>;
 /** Archived children need an explicitly confirmed service month, not an invented last-care date. */
 export function timesheetChildEligible(enrollmentStatus: unknown, record: TimesheetData, servicePeriod: string) {
-  if (record.neverStartedCare === true) return false;
+  if (record.neverStartedCare === true || record.timesheetsExcluded === true) return false;
   if (enrollmentStatus === "Active") return true;
   return enrollmentStatus === "Archived" && Array.isArray(record.timesheetServicePeriods) && record.timesheetServicePeriods.includes(servicePeriod);
 }
@@ -27,6 +27,10 @@ export function timesheetHandoff(record: TimesheetData) {
 /** External confirmations are explicit facts, never fabricated document IDs. */
 export function hasTimesheetScan(record:TimesheetData){return Boolean(text(record.scannedAt)&&(text(record.scanDocumentId)||(record.submissionControlVersion===3&&record.scanRecordedExternally===true)));}
 export function hasTimesheetSubmission(record:TimesheetData){return Boolean(text(record.emailedAt)&&(text(record.emailEvidenceDocumentId)||(record.submissionControlVersion===3&&record.submissionRecordedExternally===true)));}
+export function timesheetFormInScope(child: TimesheetData, record: TimesheetData) {
+  return child.timesheetsExcluded !== true
+    || [record.submittedOn, record.emailedAt, record.emailedByJenniferAt].some(value => text(value).trim());
+}
 export function timesheetStage(record: TimesheetData) {
   if (record.submissionIssue && typeof record.submissionIssue === "object") return "Correction Required";
   if (record.submissionControlVersion === 3) {

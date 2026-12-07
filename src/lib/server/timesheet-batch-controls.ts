@@ -1,7 +1,7 @@
 import { applyTimesheetPolicy, timesheetPolicyApplies, timesheetDeadline, canProcessTimesheet } from "@/lib/timesheet-policy";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { hasTimesheetScan, hasTimesheetSubmission, batchFingerprint, timesheetBatchKey, timesheetRouteKey, timesheetStage, timesheetType, TIMESHEET_TYPES, validSubmissionDate, validateTimesheetBatch } from "@/lib/timesheet-workflow";
+import { hasTimesheetScan, hasTimesheetSubmission, batchFingerprint, timesheetBatchKey, timesheetRouteKey, timesheetFormInScope, timesheetStage, timesheetType, TIMESHEET_TYPES, validSubmissionDate, validateTimesheetBatch } from "@/lib/timesheet-workflow";
 
 type Row = Record<string, unknown>;
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -48,7 +48,15 @@ export async function controlledTimesheetBatch({ admin, organizationId, userId, 
   }
   const result = await admin.from("timesheets").select("*").eq("organization_id", organizationId).eq("location_id", location.id).eq("service_period", period);
   if (result.error) throw result.error;
-  const rows = (result.data as Row[] ?? []).filter(row => timesheetType(object(row.record_data).timesheetType ?? object(row.record_data).fundingSource ?? row.funding_source) === type);
+  const candidates = (result.data as Row[] ?? []).filter(row => timesheetType(object(row.record_data).timesheetType ?? object(row.record_data).fundingSource ?? row.funding_source) === type);
+  const childIds = [...new Set(candidates.map(row => text(row.child_id)).filter(Boolean))];
+  const childData = new Map<string, Row>();
+  if (childIds.length) {
+    const children = await admin.from("children").select("id,record_data").eq("organization_id", organizationId).in("id", childIds);
+    if (children.error) throw children.error;
+    for (const child of children.data) childData.set(text(child.id), object(child.record_data));
+  }
+  const rows = candidates.filter(row => timesheetFormInScope(childData.get(text(row.child_id)) ?? {}, object(row.record_data)));
   if (!rows.length) fail("This batch has no timesheets.");
   const expected = Array.isArray(body.expectedRows) ? body.expectedRows.map(object) : [];
   if (expected.length !== rows.length || new Set(expected.map(row => row.id)).size !== rows.length || rows.some(row => !expected.some(item => item.id === row.id && item.updatedAt === row.updated_at))) fail("The batch changed since you opened it. Refresh and review every form again.", 409);
