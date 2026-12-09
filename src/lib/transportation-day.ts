@@ -1,4 +1,4 @@
-import type {TransportationRoute} from "@/lib/hub-data";
+import type {SchoolRecord,TransportationRoute} from "@/lib/hub-data";
 export type DayRoute=TransportationRoute & {routeName?:string;stopOrder?:number;dropoffLocation?:string;runDate?:string;runStatus?:string};
 // New daily selections are explicit. Historical schedules retain their prior display.
 export const MANUAL_TRANSPORT_FROM = '2026-11-13';
@@ -7,6 +7,11 @@ export function transportTimeInput(value = '') {
  const text=value.trim(); if (/^([01]\d|2[0-3]):[0-5]\d$/.test(text)) return text;
  const match=text.match(/^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/i);
  return match ? `${String(Number(match[1])%12+(match[3].toUpperCase()==='PM'?12:0)).padStart(2,'0')}:${match[2]}` : '';
+}
+export function schoolPickupTime(schools: SchoolRecord[], name: string, dayType: "regular" | "minimum") {
+ const school=schools.find(row=>row.school.trim().toLowerCase()===name.trim().toLowerCase());
+ const value=(dayType==="regular"?school?.dismissal:school?.minimumDay)||'';
+ return transportTimeInput(value.replace(/^(\s*\d{1,2})(\s*[ap]m\s*)$/i,'$1:00$2'));
 }
 export function transportPickupChoice(stop?: TransportDayStop): 'pickup'|'no_pickup'|'unreviewed' {
  if(stop?.called_out)return 'no_pickup';
