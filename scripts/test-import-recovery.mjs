@@ -32,7 +32,7 @@ function authHarness(){
   if(name==='@/lib/supabase/client')return {isSupabaseConfigured:true,supabase:{auth:{getSession:()=>new Promise(()=>{}),onAuthStateChange:fn=>{authEvent=fn;return {data:{subscription:{unsubscribe(){}}}}}}}};
   if(name==='@/hooks/useHubPathname')return {useHubPathname:()=>'/children/import-brightwheel'};
   if(name==='next/navigation')return {useRouter:()=>({replace(){}})};
-  if(name==='@/lib/access-check')return {readAccessCheck:response=>response.json()};
+  if(name==='@/lib/staff-profile-request')return {requestStaffProfile:async()=>({profile}),retryStaffProfile:check=>check(),StaffAccessUnavailable:class extends Error{}};
   if(name==='@/lib/team-access')return {normalizeAccessRole:v=>v,isOwnerAccessRole:()=>true,isLicenseeAccessRole:()=>false,isEmployeeAccessRole:()=>false,isSupportedAccessRole:()=>true};
   if(name==='@/components/pwa/AppLoadingScreen')return {default:loadingScreen};
   return {};
@@ -44,8 +44,8 @@ function authHarness(){
  return {render,values,provider,loadingScreen,child,event:(event,session)=>authEvent(event,session),session:currentSession,timers};
 }
 test('actual AuthProvider keeps the same import child mounted during token refresh and focus sign-in',()=>{
- const h=authHarness();for(const event of ['TOKEN_REFRESHED','SIGNED_IN']){
- h.event(event,h.session);const rendered=h.render();assert.equal(h.values[2],true);assert.equal(rendered.type,h.provider);assert.equal(rendered.props.children,h.child);
+ const h=authHarness();h.event('SIGNED_IN',h.session);h.values[1]={user_id:'user',role:'Owner / Admin'};for(const event of ['TOKEN_REFRESHED','SIGNED_IN']){
+ h.event(event,h.session);const rendered=h.render();assert.equal(h.values[2],true);assert.equal(rendered.type,h.provider);assert.equal(rendered.props.children.at(-1),h.child);
  }
 });
 test('a different account or missing verified profile still blocks the child screen',()=>{

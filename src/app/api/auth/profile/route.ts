@@ -39,6 +39,12 @@ export async function POST(request: Request) {
     const admin = createSupabaseAdminClient();
     const { data: userData, error: userError } = await admin.auth.getUser(token);
 
+    if (userError && (
+      userError.status === 0 || userError.status === 408 || userError.status === 429 || (userError.status ?? 0) >= 500
+    )) {
+      return Response.json({ error: "Staff verification is temporarily unavailable." }, { status: 503 });
+    }
+
     if (userError || !userData.user) {
       return Response.json({ error: "The staff session is invalid or expired." }, { status: 401 });
     }
