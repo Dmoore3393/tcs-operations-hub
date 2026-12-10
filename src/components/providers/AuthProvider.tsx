@@ -17,8 +17,7 @@ import {
   normalizeAccessRole,
 } from "@/lib/team-access";
 import { clearImportDrafts } from "@/lib/brightwheel-import-draft";
-import { readAccessCheck } from "@/lib/access-check";
-import { requestStaffProfile } from "@/lib/staff-profile-request";
+import { requestStaffProfile, retryStaffProfile, StaffAccessUnavailable } from "@/lib/staff-profile-request";
 import { unregisterCurrentNativeDevice } from "@/lib/push-client";
 import { signOutWithLocalRecovery } from "@/lib/supabase/sign-out";
 import type { Session, User } from "@supabase/supabase-js";
@@ -193,110 +192,122 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = useHubPathname();
   const router = useRouter();
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<StaffAccessProfile | null>(null);
+  const [storedProfile, setProfile] = useState<StaffAccessProfile | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [checkingFamilyAccess, setCheckingFamilyAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
+  const [staffAccessUnavailable, setStaffAccessUnavailable] = useState(false);
+  const profile = storedProfile?.user_id === session?.user.id ? storedProfile : null;
+  const activeSessionRef = useRef<Session | null>(null);
+  const verificationGenerationRef = useRef(0);
+  const pendingProfileRef = useRef<{ token: string; task: Promise<void> } | null>(null);
   const [isPasswordRecovery,setIsPasswordRecovery]=useState(false);
   const signingOutRef = useRef(false);
   const verifiedStaffUserRef = useRef<string | null>(null);
   const lastActivityRef = useRef(0);
   const timeoutTriggeredRef = useRef(false);
 
-  const loadProfile = useCallback(async (activeSession: Session | null) => {
-    if (signingOutRef.current) return;
-    if (!activeSession) {
-      verifiedStaffUserRef.current = null;
-      setProfile(null);
-      return;
-    }
+  const loadProfile = useCallback((activeSession: Session | null): Promise<void> => {
+    if (!activeSession || signingOutRef.current) return Promise.resolve();
+    const token = activeSession.access_token;
+    const generation = verificationGenerationRef.current;
+    const isCurrent = () => !signingOutRef.current &&
+      verificationGenerationRef.current === generation && activeSessionRef.current?.access_token === token;
+    if (!isCurrent()) return Promise.resolve();
+    if (pendingProfileRef.current?.token === token) return pendingProfileRef.current.task;
 
-    const payload = await requestStaffProfile<StaffAccessProfile>(activeSession.access_token);
+    const task = (async () => {
+      try {
+        const payload = await retryStaffProfile(
+          () => requestStaffProfile<StaffAccessProfile>(token, 8_000),
+          isCurrent,
+          () => setStaffAccessUnavailable(true),
+        );
+        if (!payload || !isCurrent()) return;
+        if (payload.profile.user_id !== activeSession.user.id || !isApprovedPilotRole(payload.profile.role)) {
+          throw new Error("This account does not have approved staff access. Ask a TCS Owner/Admin to check Team Access.");
+        }
 
-    if (signingOutRef.current) return;
-    if (!isApprovedPilotRole(payload.profile.role)) {
-      verifiedStaffUserRef.current = null;
-      setAccessError("This account has an unsupported role. Ask a TCS Owner/Admin to update the role in Team Access.");
-      setProfile(null);
-      return;
-    }
-
-    verifiedStaffUserRef.current = payload.profile.user_id;
-    setAccessError("");
-    setProfile({
-      ...payload.profile,
-      permissions: Array.isArray(payload.profile.permissions) ? payload.profile.permissions : [],
-      locations: Array.isArray(payload.profile.locations) ? payload.profile.locations : [],
+        verifiedStaffUserRef.current = payload.profile.user_id;
+        setAccessError("");
+        setStaffAccessUnavailable(false);
+        setProfile({
+          ...payload.profile,
+          permissions: Array.isArray(payload.profile.permissions) ? payload.profile.permissions : [],
+          locations: Array.isArray(payload.profile.locations) ? payload.profile.locations : [],
+        });
+      } catch (error) {
+        if (!isCurrent()) return;
+        verifiedStaffUserRef.current = null;
+        setProfile(null);
+        setStaffAccessUnavailable(error instanceof StaffAccessUnavailable);
+        setAccessError(error instanceof Error ? error.message : "The Hub could not finish checking your staff access.");
+        throw error;
+      }
+    })().finally(() => {
+      if (pendingProfileRef.current?.task === task) pendingProfileRef.current = null;
+      if (isCurrent()) setLoading(false);
     });
+
+    pendingProfileRef.current = { token, task };
+    return task;
   }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-
     let mounted = true;
+    let receivedAuthEvent = false;
+
+    const setActiveSession = (nextSession: Session | null, isRecovery = false) => {
+      if (!nextSession || isRecovery || activeSessionRef.current?.user.id !== nextSession.user.id) {
+        verificationGenerationRef.current += 1;
+        pendingProfileRef.current = null;
+        verifiedStaffUserRef.current = null;
+        setProfile(null);
+        setAccessError("");
+        setStaffAccessUnavailable(false);
+      }
+      activeSessionRef.current = nextSession;
+      setSession(nextSession);
+      setLoading(Boolean(nextSession && verifiedStaffUserRef.current !== nextSession.user.id));
+    };
 
     void (async () => {
       try {
-        const { data, error } = await withTimeout(
-          supabase.auth.getSession(),
-          "Secure sign-in check",
-        );
-        if (!mounted || signingOutRef.current) return;
+        const { data, error } = await withTimeout(supabase.auth.getSession(), "Secure sign-in check");
+        if (!mounted || signingOutRef.current || receivedAuthEvent) return;
+        setActiveSession(data.session ?? null);
         if (error) setAccessError(error.message);
-
-        const nextSession = data.session ?? null;
-        setSession(nextSession);
-
-        if (nextSession) {
-          try {
-            await loadProfile(nextSession);
-          } catch (error) {
-            if (!mounted || signingOutRef.current) return;
-            setProfile(null);
-            setAccessError(error instanceof Error ? error.message : "The Hub could not finish checking your staff access. Please retry or sign in again.");
-          }
-        }
+        void loadProfile(data.session ?? null).catch(() => { /* The access screen reports the error. */ });
       } catch {
-        if (!mounted) return;
-        setSession(null);
-        setProfile(null);
+        if (!mounted || signingOutRef.current || receivedAuthEvent) return;
+        setActiveSession(null);
         setAccessError("The Hub could not finish checking your sign-in. Please sign in again.");
-      } finally {
-        if (mounted) setLoading(false);
       }
     })();
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (signingOutRef.current) return;
-      if(_event==="PASSWORD_RECOVERY")setIsPasswordRecovery(true);
-      if(!nextSession)setIsPasswordRecovery(false);
-      setSession(nextSession);
-
+      receivedAuthEvent = true;
+      const isRecovery = _event === "PASSWORD_RECOVERY";
+      if (isRecovery || !nextSession) setIsPasswordRecovery(isRecovery);
+      setActiveSession(nextSession, isRecovery);
       if (!nextSession) {
-        verifiedStaffUserRef.current = null;
         try { clearImportDrafts(window.sessionStorage); } catch { /* Storage may be unavailable. */ }
-        setProfile(null);
-        setLoading(false);
         return;
       }
 
-      // Returning to the app and renewing a token must not unmount the workspace.
-      // A new account or recovery flow still waits for fresh authorization.
-      if (verifiedStaffUserRef.current !== nextSession.user.id || _event === "PASSWORD_RECOVERY") setLoading(true);
+      // Keep the Supabase callback synchronous while it holds the auth lock.
       window.setTimeout(() => {
-        void loadProfile(nextSession)
-          .catch((error) => {
-            if (signingOutRef.current) return;
-            verifiedStaffUserRef.current = null;
-            setProfile(null);
-            setAccessError(error instanceof Error ? error.message : "The Hub could not finish checking your staff access. Please retry or sign in again.");
-          })
-          .finally(() => setLoading(false));
+        if (mounted) void loadProfile(nextSession).catch(() => { /* The access screen reports the error. */ });
       }, 0);
     });
 
     return () => {
       mounted = false;
+      verificationGenerationRef.current += 1;
+      activeSessionRef.current = null;
+      pendingProfileRef.current = null;
       subscription.subscription.unsubscribe();
     };
   }, [loadProfile]);
@@ -338,7 +349,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await Promise.resolve();
       if (cancelled || signingOutRef.current) return;
       if (
-        loading || !isSupabaseConfigured || !session || profile ||
+        loading || !isSupabaseConfigured || !session || profile || staffAccessUnavailable ||
         isParentPortalRoute(pathname) || isPublicInfoRoute(pathname) || pathname === "/login" ||
         (pathname === "/time-clock" && stationFromQuery(window.location.search))
       ) {
@@ -372,7 +383,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [loading, pathname, profile, router, session]);
+  }, [loading, pathname, profile, router, session, staffAccessUnavailable]);
 
   const signedInAccessToken = session?.access_token;
   const signedInUserId = session?.user.id;
@@ -392,6 +403,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           supabaseAuthStorageKey,
         );
       }
+      verificationGenerationRef.current += 1;
+      activeSessionRef.current = null;
+      pendingProfileRef.current = null;
       setSession(null);
       setProfile(null);
       setAccessError("");
@@ -503,20 +517,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       <main className="flex min-h-screen items-center justify-center bg-slate-950 p-5">
         <section className="w-full max-w-xl rounded-3xl bg-white p-7 text-center shadow-2xl sm:p-10">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-100 text-red-700"><LockKeyhole className="h-7 w-7" /></div>
-          <h1 className="mt-5 text-2xl font-black text-slate-950">We couldn’t finish signing you in</h1>
+          <h1 className="mt-5 text-2xl font-black text-slate-950">{staffAccessUnavailable ? "Staff verification is temporarily unavailable" : "We couldn’t finish signing you in"}</h1>
           <p className="mt-3 leading-7 text-slate-600">{accessError || "This account is signed in, but it has not been approved for the TCS Operations Hub."}</p>
           <p className="mt-2 text-sm text-slate-500">Signed in as <span translate="no" className="contents">{session.user.email}</span></p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <button
               onClick={() => {
                 setLoading(true);
-                void loadProfile(session)
-                  .catch((error) => {
-                    if (signingOutRef.current) return;
-                    setProfile(null);
-                    setAccessError(error instanceof Error ? error.message : "The Hub still cannot reach secure staff access. Please sign out and try again.");
-                  })
-                  .finally(() => setLoading(false));
+                void loadProfile(session).catch(() => { /* The access screen reports the error. */ });
               }}
               className="inline-flex items-center justify-center rounded-xl bg-emerald-700 px-5 py-3 text-sm font-black text-white"
             >
@@ -529,7 +537,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {staffAccessUnavailable && (
+        <p role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-950">
+          Staff verification is temporarily unavailable. The Hub is retrying. Some actions may be unavailable.
+        </p>
+      )}
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

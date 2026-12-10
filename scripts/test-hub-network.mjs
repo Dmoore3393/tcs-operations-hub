@@ -70,7 +70,7 @@ test('staff verification allows cold starts but still validates the server profi
 test('staff verification aborts a stalled response body instead of loading forever', async () => {
   let signal;
   const request=profileFixture(async (_url,init) => {signal=init.signal;return {status:200,ok:true,headers:new Headers(),text:()=>new Promise(()=>{})};});
-  await assert.rejects(request('synthetic',20),/taking too long/);
+  await assert.rejects(request('synthetic',20),/temporarily unavailable/);
   assert.equal(signal.aborted,true);
 });
 test('staff verification rejects paused accounts and malformed profiles', async () => {
