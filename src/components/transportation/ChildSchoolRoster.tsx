@@ -47,7 +47,7 @@ export default function ChildSchoolRoster({ roster, schools, routes, location, c
       await hubRequest("/api/transportation-setup", session.access_token, { method: "POST", body: JSON.stringify({ action: "transportation-needed", childId: transportChildKey(child), excluded, expectedExcluded: child.noTransportationNeeded === true }) });
       setEditing(null);
       setRemovingChildId("");
-      setNotice(excluded ? "Recurring transportation turned off. This child is removed from future plans." : "Recurring transportation restored. Review the child’s trips before scheduling a ride.");
+      setNotice(excluded ? "Recurring transportation turned off for today and future dates." : "Recurring transportation restored. Review the child’s trips before scheduling a ride.");
       await onSaved();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save transportation. Try again."); }
     finally { setSaving(false); }
@@ -70,18 +70,18 @@ export default function ChildSchoolRoster({ roster, schools, routes, location, c
         <p>Care location: {child.location}</p><p>School: <strong translate={childSchool(child) ? "no" : undefined}>{childSchoolLabel(child)}</strong></p>
         {child.noTransportationNeeded ? <p className="font-bold text-emerald-900">Recurring transportation off</p> : linked.length ? linked.map(route => <div key={route.id} className="mt-2 rounded-lg bg-emerald-50 p-3"><p className="font-bold">{transportTripPeriod(route)} · {route.days} · {route.pickup || "Time not set"}</p><p>{transportPickup(route)} → {transportDestination(route)}</p><p>{route.driver || "Driver not assigned"} · {route.vehicle || "Vehicle not assigned"}</p></div>) : schoolProfileApplies(child) ? <p>No school trip assigned</p> : <p>School transportation is only needed for children who attend school or TK.</p>}
         {canManage && <div className="mt-3 flex flex-wrap gap-2">
-          {onOpenDailyPlanner && !child.noTransportationNeeded && linked.length > 0 && <button type="button" disabled={saving} onClick={() => onOpenDailyPlanner(child)} className="min-h-11 rounded-xl border border-emerald-700 px-4 font-bold text-emerald-900">Open daily pickup checklist</button>}
+          {onOpenDailyPlanner && !child.noTransportationNeeded && linked.length > 0 && <button type="button" disabled={saving} onClick={() => onOpenDailyPlanner(child)} className="min-h-11 rounded-xl border border-emerald-700 px-4 font-bold text-emerald-900">Change pickup for one day</button>}
           {child.noTransportationNeeded
             ? <button type="button" disabled={saving} onClick={() => void saveTransportation(child, false)} className="min-h-11 rounded-xl border border-emerald-700 px-4 font-bold text-emerald-900">Restore recurring transportation</button>
             : <button type="button" disabled={saving} aria-expanded={confirmingRemoval} aria-controls={confirmingRemoval ? confirmationId : undefined} onClick={() => setRemovingChildId(confirmingRemoval ? "" : key)} className="min-h-11 rounded-xl border border-slate-300 px-4 font-bold text-slate-700">Turn off recurring transportation</button>}
         </div>}
         {canManage && confirmingRemoval && !child.noTransportationNeeded && <div id={confirmationId} role="group" aria-label="Confirm recurring transportation removal" className="mt-3 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
-          <p>This removes the child from all future transportation plans until you restore recurring transportation. For a one-day change, use the Daily Planner.</p>
+          <p>This turns off rides starting today and on future dates until you restore recurring transportation. For a one-day change, use the Daily Planner.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={saving} onClick={() => setRemovingChildId("")} className="min-h-11 rounded-xl border border-slate-400 bg-white px-4 font-bold">Keep recurring transportation</button>
             <button type="button" disabled={saving} onClick={() => void saveTransportation(child, true)} className="min-h-11 rounded-xl bg-red-800 px-4 font-bold text-white">Confirm recurring removal</button>
           </div>
-        </div>
+        </div>}
         <Link href={`/children?child=${encodeURIComponent(key)}`} className="inline-flex min-h-11 items-center font-bold text-emerald-900 underline">Open child profile</Link>
         {canManage && <div className="mt-3 flex flex-wrap gap-2">
           <button disabled={saving} onClick={() => { setEditing({ child, school: childSchool(child), expectedSchool: childSchool(child) }); setError(""); }} className="min-h-11 rounded-xl border border-emerald-700 px-4 font-bold text-emerald-900">Choose / change school</button>
