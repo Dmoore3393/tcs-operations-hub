@@ -13,8 +13,8 @@ import TransportDriverSelect from './TransportDriverSelect';
 const primary='min-h-11 rounded-xl bg-emerald-800 px-4 py-2 font-bold text-white disabled:opacity-50';
 const secondary='min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 font-bold text-slate-900 disabled:opacity-50';
 export default function DailyTransportPlanner(props:ComponentProps<typeof LegacyDailyTransportPlanner>){return <TransportationWorkflowGate location={props.location} legacy={<LegacyDailyTransportPlanner {...props}/>}/>;}
-function LegacyDailyTransportPlanner({routes,location,schools=[],roster=[],vehicles=[],locations=[],onEditSchool}:{routes:DayRoute[];location:string;schools?:SchoolRecord[];roster?:ChildRecord[];vehicles?:VehicleRecord[];locations?:string[];onEditSchool?:(school:string)=>void}){
- const [date,setDate]=useState(transportServiceDate),[trip,setTrip]=useState('Afternoon'),[notice,setNotice]=useState('');
+function LegacyDailyTransportPlanner({routes,location,schools=[],roster=[],vehicles=[],locations=[],onEditSchool,focusChildId='',onClearFocus}:{routes:DayRoute[];location:string;schools?:SchoolRecord[];roster?:ChildRecord[];vehicles?:VehicleRecord[];locations?:string[];onEditSchool?:(school:string)=>void;focusChildId?:string;onClearFocus?:()=>void}){
+ const [date,setDate]=useState(transportServiceDate),[trip,setTrip]=useState(focusChildId ? 'All trips' : 'Afternoon'),[notice,setNotice]=useState('');
  const [schoolError,setSchoolError]=useState<{school:string;message:string}|null>(null);
  const [drafts,setDrafts]=useState<Record<string,Draft>>({});
  const [schoolDefaults,setSchoolDefaults]=useState<Record<string,SchoolDefaults>>({});
@@ -36,7 +36,7 @@ function LegacyDailyTransportPlanner({routes,location,schools=[],roster=[],vehic
   });
  }
  const rosterById=new Map(roster.map(child=>[transportChildKey(child),child]));
- const rows=routes.filter(route=>route.status!=='Not Riding'&&(trip==='All trips'||transportTripPeriod(route)===trip)&&(location==='All Locations'||transportCareLocation(route.location)===transportCareLocation(location)));
+ const rows=routes.filter(route=>route.status!=='Not Riding'&&(!focusChildId||route.childId===focusChildId)&&(trip==='All trips'||transportTripPeriod(route)===trip)&&(location==='All Locations'||transportCareLocation(route.location)===transportCareLocation(location)));
  const groups=new Map<string,DayRoute[]>();
  for(const route of rows){const stop=day.stopFor(route),effective={...route,...stop?.plan_data},school=effective.school?.trim()||'School not recorded';const group=groups.get(school)||[];group.push(route);groups.set(school,group);}
  const locked=(route:DayRoute)=>route.runDate===date&&['Picked Up','Arrived','Dropped Off','Checked In'].includes(route.runStatus||'');
@@ -90,10 +90,15 @@ function LegacyDailyTransportPlanner({routes,location,schools=[],roster=[],vehic
  }
  return <section id="daily-route-planner" className="space-y-4 rounded-3xl border border-emerald-200 bg-white p-4 sm:p-6">
   <header><h2 className="text-2xl font-black text-emerald-950">Daily School Pickup Checklist</h2><p className="mt-2 text-base text-slate-700">Choose the date, then go school by school. Mark each child <strong>Needs pickup</strong> or <strong>No pickup</strong>, choose a school driver and pickup time, then use <strong>Save school routes</strong>.</p></header>
+  {focusChildId && <div className="flex flex-wrap items-center gap-3">
+    <p>Pick a date and save <strong>No pickup</strong> for that date only.</p>
+    <button type="button" className={secondary} onClick={onClearFocus}>Show all children</button>
+  </div>}
   <div className="flex flex-wrap items-end gap-3"><label className="font-bold">Date<input aria-label="Route date" type="date" className={`${inputClass} mt-1 block`} value={date} onChange={e=>selectDate(e.target.value)} disabled={day.saving}/></label><label className="font-bold">Session<select aria-label="Route session" className={`${inputClass} mt-1 block`} value={trip} onChange={e=>setTrip(e.target.value)} disabled={day.saving}><option>Afternoon</option><option>Morning</option><option>All trips</option></select></label><button className={secondary} disabled={day.saving} onClick={()=>selectDate(transportServiceDate())}>Today</button><button className={secondary} disabled={day.saving} onClick={()=>{const d=new Date(transportServiceDate()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);selectDate(d.toISOString().slice(0,10));}}>Tomorrow</button><button className={secondary} disabled={day.saving} onClick={()=>void day.refresh()}>Refresh</button></div>
   <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 font-bold text-amber-950">{date} · {location} · {day.ready?`${choices.pickup} pickup · ${choices.no_pickup} no pickup · ${pending} still need a decision`:'Loading decisions…'}. Not reviewed is not a pickup confirmation.</p>
   {(day.error||day.actionError)&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-red-900">{day.error||day.actionError}</p>}
   {notice&&<p role="status" className="rounded-xl bg-emerald-50 p-3 font-bold text-emerald-950">{notice}</p>}
+  {day.ready && focusChildId && !rows.length && <p>No trips for this child match the current filters.</p>}
   {past&&<p>Past dates are view only. Completed trips and their history are retained.</p>}
   {!day.canPlan&&day.ready&&<p className="rounded-xl bg-slate-50 p-3">Administration sets the daily pickup list. Licensees can continue reporting absences through Routes & call-outs.</p>}
   {!day.ready?<p role="status">{day.error?'Retry loading before making transportation decisions.':'Loading daily selections…'}</p>:[...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([school,list])=>{
