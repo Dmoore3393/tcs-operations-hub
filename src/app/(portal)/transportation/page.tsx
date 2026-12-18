@@ -167,6 +167,7 @@ export default function TransportationPage() {
   const [tripChild,setTripChild]=useState<ChildRecord|undefined>();
   const [tripPeriod,setTripPeriod]=useState<"Morning"|"Afternoon">("Afternoon");
   const [focusChild,setFocusChild]=useState("");
+  const [dailyPlannerChildId, setDailyPlannerChildId] = useState("");
   const linkOpened=useRef(false);
   const [routeSaving,setRouteSaving]=useState(false),[routeError,setRouteError]=useState("");
   const [schools, setSchools] = usePersistentState<SchoolRecord[]>("tcs-schools-v2", starterSchools);
@@ -414,7 +415,7 @@ export default function TransportationPage() {
             <Navigation aria-hidden="true" className="h-4 w-4" /> My Route
           </Link>
           {(["Daily Planner", "Children & Schools", "Routes", "Stop review", "Schools", "Vehicles"] as const).map((item) => (
-            <button type="button" key={item} aria-pressed={tab === item} onClick={() => setTab(item)} className={`min-h-11 rounded-xl px-4 py-2.5 text-sm font-black ${tab === item ? "bg-[#1769d2] text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+            <button type="button" key={item} aria-pressed={tab === item} onClick={() => { setDailyPlannerChildId(""); setTab(item); }} className={`min-h-11 rounded-xl px-4 py-2.5 text-sm font-black ${tab === item ? "bg-[#1769d2] text-white" : "text-slate-600 hover:bg-slate-50"}`}>
               {item}
             </button>
           ))}
@@ -431,8 +432,8 @@ export default function TransportationPage() {
 
         {(childRoster.error||routeLoad.error)&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{childRoster.error||routeLoad.error}<button className="ml-3 min-h-11 font-bold underline" onClick={()=>{void childRoster.refresh();routeLoad.retry();}}>Try again</button></p>}
         {routeMessage&&<p role="status" className="rounded-xl bg-emerald-50 p-4 text-emerald-950">{routeMessage}</p>}
-        {tab === "Children & Schools" && (childRoster.ready?<ChildSchoolRoster focusChildId={focusChild} onClearFocus={()=>setFocusChild("")} roster={routeChildren} schools={schoolOptions} routes={routes} location={planningLocation} canManage={canManageRoutes} onSaved={async()=>{routeLoad.retry();await childRoster.refresh();}} onAddTrip={child=>{setTripPeriod("Afternoon");setTripChild(child);setEditingSchoolStop([]);}}/>:<p role="status">Loading children…</p>)}
-        {tab === "Daily Planner" && <><div className="flex flex-wrap gap-3"><button className="min-h-11 rounded-xl border border-emerald-700 bg-white px-4 font-bold text-emerald-900" onClick={()=>setTab("Children & Schools")}>Children & Schools</button>{canManageRoutes&&<button disabled={!childRoster.ready||!routesReady} className="min-h-11 rounded-xl bg-emerald-800 px-4 font-bold text-white" onClick={()=>{setTripPeriod("Afternoon");setTripChild(undefined);setEditingSchoolStop([]);}}>Add Morning / Afternoon Trip</button>}</div><DailyTransportPlanner roster={routeChildren} routes={routes} location={planningLocation} schools={schoolOptions} vehicles={vehicles} locations={availableLocations} onEditSchool={canManageSystem ? name=>openSchool(schools.find(item=>item.school.trim().toLowerCase()===name.trim().toLowerCase())??{...blankSchool,id:Date.now(),school:name}) : undefined}/></>}
+        {tab === "Children & Schools" && (childRoster.ready?<ChildSchoolRoster focusChildId={focusChild} onClearFocus={()=>setFocusChild("")} roster={routeChildren} schools={schoolOptions} routes={routes} location={planningLocation} canManage={canManageRoutes} onSaved={async()=>{routeLoad.retry();await childRoster.refresh();}} onOpenDailyPlanner={canManageSystem ? child => { setDailyPlannerChildId(transportChildKey(child)); setTab("Daily Planner"); } : undefined} onAddTrip={child=>{setTripPeriod("Afternoon");setTripChild(child);setEditingSchoolStop([]);}}/>:<p role="status">Loading children…</p>)}
+        {tab === "Daily Planner" && <><div className="flex flex-wrap gap-3"><button className="min-h-11 rounded-xl border border-emerald-700 bg-white px-4 font-bold text-emerald-900" onClick={()=>setTab("Children & Schools")}>Children & Schools</button>{canManageRoutes&&<button disabled={!childRoster.ready||!routesReady} className="min-h-11 rounded-xl bg-emerald-800 px-4 font-bold text-white" onClick={()=>{setTripPeriod("Afternoon");setTripChild(undefined);setEditingSchoolStop([]);}}>Add Morning / Afternoon Trip</button>}</div><DailyTransportPlanner focusChildId={dailyPlannerChildId} onClearFocus={() => setDailyPlannerChildId("")} roster={routeChildren} routes={routes} location={planningLocation} schools={schoolOptions} vehicles={vehicles} locations={availableLocations} onEditSchool={canManageSystem ? name=>openSchool(schools.find(item=>item.school.trim().toLowerCase()===name.trim().toLowerCase())??{...blankSchool,id:Date.now(),school:name}) : undefined}/></>}
         {tab === "Stop review" && (
           <div className="space-y-5">
             {(dispatch.error||dispatch.actionError)&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-950">{dispatch.error||dispatch.actionError}<button className="ml-3 min-h-11 underline" onClick={()=>void dispatch.refresh()}>Try again</button></p>}
