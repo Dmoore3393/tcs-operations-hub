@@ -222,7 +222,7 @@ test('the child roster keeps a one-day pickup change separate from confirmed rec
   cursor=0;
   return elements(context.exports.default(props)).find(element=>element.type==='button'&&element.props.children===label);
  };
- button('Open daily pickup checklist').props.onClick();
+ button('Change pickup for one day').props.onClick();
  assert.equal(plannerChild,child);
  assert.deepEqual(requests,[]);
  assert.equal(button('Confirm recurring removal'),undefined);
