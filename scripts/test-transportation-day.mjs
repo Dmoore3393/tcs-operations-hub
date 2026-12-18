@@ -190,3 +190,47 @@ test('school batch saves only edited rows and rolls back when a later route is s
  assert.equal(stops[0].called_out,false);
  assert.equal(stops[1].called_out,true);
 });
+
+test('the child roster keeps a one-day pickup change separate from confirmed recurring removal',async()=>{
+ const {createRequire}=await import('node:module');
+ const {default:vm}=await import('node:vm');
+ const require=createRequire(import.meta.url);
+ const states=[];let cursor=0;const requests=[];
+ const react={useId:()=>':confirmation:',useState(initial){
+  const slot=cursor++;
+  if(!(slot in states))states[slot]=initial;
+  return[states[slot],value=>{states[slot]=value;}];
+ }};
+ const imports={
+  react,
+  'next/link':{default:()=>null},
+  '@/lib/child-sort':{compareChildrenByLastName:()=>0},
+  '@/lib/transport-trips':{transportPickup:()=>'',transportDestination:()=>'',transportTripPeriod:()=> 'Afternoon'},
+  '@/components/providers/AuthProvider':{useAuth:()=>({session:{access_token:'synthetic'}})},
+  '@/components/hub/HubUI':{inputClass:''},
+  '@/lib/transport-child-schools':{childSchool:()=> 'Synthetic School',childSchoolLabel:()=> 'Synthetic School',schoolProfileApplies:()=>true,transportChildKey:child=>child.id,transportCareLocation:location=>location},
+  '@/lib/hub-request':{hubRequest:async(path,token,options)=>{requests.push([path,JSON.parse(options.body)]);}},
+ };
+ const context={exports:{},require:name=>imports[name]||require(name)};
+ const source=await readFile('src/components/transportation/ChildSchoolRoster.tsx','utf8');
+ vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,context);
+ const child={id:'synthetic-child',firstName:'Synthetic',lastName:'Child',enrollmentStatus:'Active',location:'Synthetic Site'};
+ let plannerChild;
+ const props={roster:[child],schools:[],routes:[{id:1,childId:child.id,status:'Confirmed'}],location:'All Locations',canManage:true,onSaved:async()=>{},onAddTrip:()=>{},onOpenDailyPlanner:chosen=>{plannerChild=chosen;}};
+ const elements=node=>Array.isArray(node)?node.flatMap(elements):node&&typeof node==='object'?[node,...elements(node.props?.children)]:[];
+ const button=label=>{
+  cursor=0;
+  return elements(context.exports.default(props)).find(element=>element.type==='button'&&element.props.children===label);
+ };
+ button('Open daily pickup checklist').props.onClick();
+ assert.equal(plannerChild,child);
+ assert.deepEqual(requests,[]);
+ assert.equal(button('Confirm recurring removal'),undefined);
+ button('Turn off recurring transportation').props.onClick();
+ assert.deepEqual(requests,[]);
+ button('Keep recurring transportation').props.onClick();
+ assert.equal(button('Confirm recurring removal'),undefined);
+ button('Turn off recurring transportation').props.onClick();
+ button('Confirm recurring removal').props.onClick();
+ assert.deepEqual(requests,[['/api/transportation-setup',{action:'transportation-needed',childId:child.id,excluded:true,expectedExcluded:false}]]);
+});
