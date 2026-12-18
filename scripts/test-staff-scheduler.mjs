@@ -27,5 +27,5 @@ test('licensee team view shows weekend times and notes without editing controls'
  assert.equal(nodes.filter(node=>node.type==='button').length,0);
  assert.ok(nodes.some(node=>node.props?.['aria-label']?.startsWith('Shift for Weekend Staff')));
  assert.ok(nodes.some(node=>node.props?.children==='Published weekend instructions'));
- assert.ok(nodes.some(node=>node.type==='summary'&&node.props.children==='Shift notes'));
+ assert.ok(nodes.some(node=>node.type==='span'&&node.props.children==='12:00 PM–6:30 PM'));
 });

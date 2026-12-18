@@ -51,24 +51,39 @@ test('excluded school children keep school details but have no trip links',async
  const result=html(Summary,{child:{...child(1,'Preschool','TK','Synthetic School'),noTransportationNeeded:true},canManage:true});
  assert.match(result,/Synthetic School/);assert.match(result,/No transportation needed/);assert.doesNotMatch(result,/Morning drop-off|Afternoon pickup/);
 });
-test('checking a child off saves their stable identity, removes them, and the excluded view can restore them',async()=>{
+test('one-day pickup changes preserve recurring rides and removing or restoring them uses the stable child identity',async()=>{
  let cursor=0;const states=[],requests=[];
- const record=child(1,'Infant');let excluded=false;
- const react={useState(initial){const slot=cursor++;if(!(slot in states))states[slot]=initial;return[states[slot],value=>states[slot]=typeof value==='function'?value(states[slot]):value]}};
+ const record=child(1,'Infant');let excluded=false,plannerChild;
+ const react={useId:()=>':confirmation:',useState(initial){const slot=cursor++;if(!(slot in states))states[slot]=initial;return[states[slot],value=>states[slot]=typeof value==='function'?value(states[slot]):value]}};
  const Roster=await component('src/components/transportation/ChildSchoolRoster.tsx',{react,'@/components/providers/AuthProvider':{useAuth:()=>({session:{access_token:'synthetic-token'}})},'@/lib/hub-request':{async hubRequest(path,token,options){const body=JSON.parse(options.body);requests.push({path,body});excluded=body.excluded;}}});
- const props={roster:[record],schools:[],routes:[],location:'All Locations',canManage:true,onSaved:async()=>{record.noTransportationNeeded=excluded},onAddTrip(){throw Error('No trip should be added')}};
+ const props={roster:[record],schools:[],routes:[{id:1,childId:'synthetic-1',status:'Confirmed'}],location:'All Locations',canManage:true,onSaved:async()=>{record.noTransportationNeeded=excluded},onAddTrip(){throw Error('No trip should be added')},onOpenDailyPlanner:chosen=>{plannerChild=chosen;}};
  const flat=node=>Array.isArray(node)?node.flatMap(flat):node&&typeof node==='object'?[node,...flat(node.props?.children)]:[];
  const render=()=>{cursor=0;return flat(Roster(props))};
- const checkbox=nodes=>nodes.find(node=>node.type==='input'&&node.props.type==='checkbox');
- checkbox(render()).props.onChange({target:{checked:true}});await new Promise(resolve=>setImmediate(resolve));
- assert.equal(requests[0].path,'/api/transportation-setup');assert.deepEqual(requests[0].body,{action:'transportation-needed',childId:'synthetic-1',excluded:true,expectedExcluded:false});
- assert.equal(checkbox(render()),undefined);assert.equal(record.enrollmentStatus,'Active');
- render().find(node=>node.type==='select'&&node.props['aria-label']==='Children to show').props.onChange({target:{value:'excluded'}});
- assert.equal(checkbox(render()).props.checked,true);
- checkbox(render()).props.onChange({target:{checked:false}});await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(requests[1].body,{action:'transportation-needed',childId:'synthetic-1',excluded:false,expectedExcluded:true});assert.equal(checkbox(render()),undefined);
- render().find(node=>node.type==='select'&&node.props['aria-label']==='Children to show').props.onChange({target:{value:'transportation'}});assert.equal(checkbox(render()).props.checked,false);
- props.canManage=false;assert.equal(checkbox(render()),undefined);
+ const button=label=>render().find(node=>node.type==='button'&&node.props.children===label);
+ const changeView=value=>render().find(node=>node.type==='select'&&node.props['aria-label']==='Children to show').props.onChange({target:{value}});
+
+ button('Change pickup for one day').props.onClick();
+ assert.equal(plannerChild,record);assert.deepEqual(requests,[]);
+ assert.equal(button('Confirm recurring removal'),undefined);
+ button('Turn off recurring transportation').props.onClick();
+ assert.deepEqual(requests,[]);
+ button('Keep recurring transportation').props.onClick();
+ assert.equal(button('Confirm recurring removal'),undefined);
+ assert.deepEqual(requests,[]);
+
+ button('Turn off recurring transportation').props.onClick();
+ button('Confirm recurring removal').props.onClick();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests[0],{path:'/api/transportation-setup',body:{action:'transportation-needed',childId:'synthetic-1',excluded:true,expectedExcluded:false}});
+ assert.equal(render().some(node=>node.type==='article'),false);assert.equal(record.enrollmentStatus,'Active');
+ changeView('excluded');
+ assert.equal(button('Change pickup for one day'),undefined);
+ button('Restore recurring transportation').props.onClick();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests[1],{path:'/api/transportation-setup',body:{action:'transportation-needed',childId:'synthetic-1',excluded:false,expectedExcluded:true}});
+ assert.equal(render().some(node=>node.type==='article'),false);
+ changeView('transportation');
+ assert.ok(button('Turn off recurring transportation'));
+ props.canManage=false;
+ assert.equal(button('Turn off recurring transportation'),undefined);assert.equal(button('Change pickup for one day'),undefined);
 });
 test('transportation preference endpoint requires manager access and a boolean preference',async()=>{
  let calls=[];let src=await readFile('src/app/api/transportation-setup/route.ts','utf8');
