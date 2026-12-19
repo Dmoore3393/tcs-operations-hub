@@ -27,7 +27,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type ClockEventType = "clock_in" | "clock_out" | "break_start" | "break_end";
-type ClockSource = "Location QR" | "Maintenance Manual" | "Flexible Manual" | "Admin Override" | "Manual Entry" | "Active Shift" | "Legacy";
+type ClockSource = "Location QR" | "Division Manual" | "Maintenance Manual" | "Flexible Manual" | "Admin Override" | "Manual Entry" | "Active Shift" | "Legacy";
 
 type ClockEvent = {
   id: string;
@@ -63,6 +63,7 @@ type Payload = {
     pinUpdatedAt: string;
     isMaintenance: boolean;
     manualAllowed: boolean;
+    divisionManualAllowed: boolean;
     flexibleAllowed: boolean;
   };
   adminClockStaff: AdminClockStaff[];
@@ -262,6 +263,8 @@ function TimeClockScreen() {
   const setClockPin = (value: string) => setEnteredPin({ key: pinKey, value });
   const todayMinutes = durationMinutes(todayMine);
   const latestMine = recentMine.at(-1);
+  const divisionManualAllowed = payload?.myClockAccess.divisionManualAllowed;
+  const workingOutsideDivision = state !== "Off Clock" && latestMine?.location !== "Division";
 
   useEffect(() => {
     if (qrReady || !latestMine || latestMine.event === "clock_out") return;
@@ -446,7 +449,9 @@ function TimeClockScreen() {
               <p className="text-xs font-black uppercase tracking-[.18em] text-emerald-200">Staff time & attendance</p>
               <h1 className="mt-2 text-3xl font-black sm:text-4xl">The Hub Time Clock</h1>
               <p className="mt-3 max-w-3xl text-sm font-semibold leading-6 text-emerald-50/80">
-                {payload?.myClockAccess.flexibleAllowed
+                {divisionManualAllowed
+                  ? "Today you can clock in and out at Division with your personal Staff PIN. No QR scan is needed."
+                  : payload?.myClockAccess.flexibleAllowed
                   ? "Your account has flexible clocking. Record your work here with your personal PIN, whether or not your hours are scheduled."
                   : "Regular staff clock in and out with the posted TCS location QR plus their personal staff PIN. Maintenance may use the protected manual option when work happens away from a posted QR."}
               </p>
@@ -475,6 +480,19 @@ function TimeClockScreen() {
         {refreshError && <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 font-bold text-amber-900">{refreshError} <button onClick={() => void load()} className="underline">Check saved status</button></div>}
         {notice && <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-black text-emerald-900">{notice}</div>}
         {error && <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{error}</div>}
+
+        {divisionManualAllowed && (
+          <FlexibleClockPanel
+            divisionToday
+            pin={clockPin}
+            onPinChange={setClockPin}
+            pinConfigured={payload.myClockAccess.pinConfigured}
+            state={state}
+            busy={saving || loading}
+            workingOutsideDivision={workingOutsideDivision}
+            onClock={(event) => void act(event, "Division Manual", { location: "Division", pin: clockPin })}
+          />
+        )}
 
         {payload?.myClockAccess.flexibleAllowed && (
           <FlexibleClockPanel
