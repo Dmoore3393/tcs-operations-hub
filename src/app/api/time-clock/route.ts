@@ -6,7 +6,7 @@ import { staffClockPinConfigured, verifyStaffClockPin } from "@/lib/server/staff
 
 type DbRow = Record<string, unknown>;
 type ClockEventType = "clock_in" | "clock_out" | "break_start" | "break_end";
-type ClockSource = "Location QR" | "Maintenance Manual" | "Flexible Manual" | "Admin Override" | "Manual Entry" | "Active Shift" | "Legacy";
+type ClockSource = "Location QR" | "Division Manual" | "Maintenance Manual" | "Flexible Manual" | "Admin Override" | "Manual Entry" | "Active Shift" | "Legacy";
 type AttendanceSettingsRow = {
   late_tracking_enabled: boolean;
   late_grace_minutes: number | null;
@@ -34,13 +34,18 @@ function pacificDate(value: string | Date = new Date()) {
     day: "2-digit",
   }).format(date);
 }
+function divisionManualOpen(organizationId: string, day: string) {
+  // Approved for TCS staff working at Division on December 19 only.
+  return organizationId === "00000000-0000-4000-8000-000000000001" && day === "2026-12-19";
+}
+
 function eventFromMetadata(metadata: unknown): ClockEventType | "" {
   const value = text(object(metadata).event);
   return ["clock_in", "clock_out", "break_start", "break_end"].includes(value) ? value as ClockEventType : "";
 }
 function sourceFromMetadata(metadata: unknown): ClockSource {
   const value = text(object(metadata).clockSource);
-  if (["Location QR", "Maintenance Manual", "Flexible Manual", "Admin Override", "Manual Entry", "Active Shift"].includes(value)) return value as ClockSource;
+  if (["Location QR", "Division Manual", "Maintenance Manual", "Flexible Manual", "Admin Override", "Manual Entry", "Active Shift"].includes(value)) return value as ClockSource;
   return "Legacy";
 }
 function effectiveStaffUserId(row: DbRow) {
@@ -239,7 +244,7 @@ export async function GET(request: Request) {
         .eq("organization_id", profile.organization_id)
         .eq("is_active", true),
       admin.from("locations")
-        .select("id,slug,name,full_name")
+        .select("id,slug,name,full_name,is_active")
         .eq("organization_id", profile.organization_id),
       admin.from("staff_attendance_settings")
         .select("enforce_schedule_clocking,early_clock_in_window_minutes,late_clock_out_window_minutes,flag_scheduled_hours_overage,flexible_clock_user_ids")
@@ -334,6 +339,9 @@ export async function GET(request: Request) {
           : "",
         isMaintenance: isMaintenanceLane(myLane),
         manualAllowed: isMaintenanceLane(myLane),
+        divisionManualAllowed: divisionManualOpen(profile.organization_id, today)
+          && !isMaintenanceLane(myLane)
+          && Boolean(activeClockLocation(locationResult.data ?? [], "Division")),
         flexibleAllowed: isOwner && (settingsResult.data?.flexible_clock_user_ids ?? []).includes(user.id),
       },
       adminClockStaff: isOwner
@@ -436,6 +444,8 @@ export async function POST(request: Request) {
       ?? laneRows.find((row) => text(row.full_name).toLowerCase() === text(targetProfile.full_name).toLowerCase());
     const targetIsMaintenance = isMaintenanceLane(targetLane);
 
+    const occurredAt = new Date();
+    const today = pacificDate(occurredAt);
     let clockSource: ClockSource;
     if (adminOverride) {
       clockSource = "Admin Override";
@@ -457,6 +467,8 @@ export async function POST(request: Request) {
 
       if (requestedSource === "Location QR") {
         clockSource = "Location QR";
+      } else if (requestedSource === "Division Manual" && divisionManualOpen(profile.organization_id, today) && !targetIsMaintenance) {
+        clockSource = "Division Manual";
       } else if (requestedSource === "Maintenance Manual" && targetIsMaintenance) {
         clockSource = "Maintenance Manual";
       } else if (requestedSource === "Flexible Manual" && flexibleAllowed) {
@@ -476,8 +488,6 @@ export async function POST(request: Request) {
       clockSource = "Active Shift";
     }
 
-    const occurredAt = new Date();
-    const today = pacificDate(occurredAt);
     const nowMinutes = pacificClockMinutes(occurredAt);
     const recentSince = new Date(occurredAt.getTime() - CLOCK_STATE_LOOKBACK_MS).toISOString();
 
@@ -523,7 +533,16 @@ export async function POST(request: Request) {
     let locationLabel = "";
     const requestedLocationText = text(body.location);
 
-    if (event === "break_start" || event === "break_end" || (event === "clock_out" && clockSource === "Flexible Manual")) {
+    if (clockSource === "Division Manual") {
+      location = activeClockLocation(locations, "Division") ?? null;
+      if (!location || requestedLocationText !== "Division") {
+        throw new Response("Today’s manual clock is available at Division only.", { status: 403 });
+      }
+      if (event === "clock_out" && text(lastRow?.location_id) !== text(location.id)) {
+        throw new Response("Use your usual clock option to close the shift at its original location.", { status: 409 });
+      }
+      locationLabel = "Division";
+    } else if (event === "break_start" || event === "break_end" || (event === "clock_out" && clockSource === "Flexible Manual")) {
       if (!lastRow || !["clock_in", "break_end", "break_start"].includes(last)) {
         throw new Response("An active shift is required before managing a break.", { status: 409 });
       }
@@ -647,7 +666,7 @@ export async function POST(request: Request) {
     if (auditError || !savedPunch?.id) throw new Error("Could not save the clock action. Refresh your time clock and try again.");
 
     let needsLeadershipReview = scheduleReview.length > 0;
-    const shouldRunPerformanceChecks = clockSource === "Location QR" && targetUserId === user.id && !flexibleAllowed;
+    const shouldRunPerformanceChecks = (clockSource === "Location QR" || clockSource === "Division Manual") && targetUserId === user.id && !flexibleAllowed;
 
     let reviewWarning = "";
     try {

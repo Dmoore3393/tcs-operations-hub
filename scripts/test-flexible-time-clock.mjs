@@ -18,21 +18,22 @@ const pin=load('src/lib/server/staff-clock-pin.ts',{'server-only':{}},{process:{
 const initialNow='2026-11-10T18:00:00.000Z'; // Tuesday, 10 AM Pacific.
 
 function fixture(options={}) {
-  let now=initialNow;
+  let now=options.now??initialNow;
+  const org=options.tcsOrganization?'00000000-0000-4000-8000-000000000001':'org';
   class FixedDate extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return new Date(now).getTime();}}
   const id=options.id??'danielle';
   const user={id,app_metadata:options.noPin?{}:{tcs_clock_pin_hmac:pin.staffClockPinDigest(id,'4567')}};
-  const profile={organization_id:'org',user_id:id,full_name:`Synthetic ${id}`,email:`${id}@example.com`,role:options.employee?'Employee':'Owner/Admin',is_active:true,locations:['Halcom']};
-  const location={id:'halcom',organization_id:'org',name:'Halcom',full_name:'Halcom',slug:'halcom',is_active:true};
-  const settings={organization_id:'org',enforce_schedule_clocking:true,early_clock_in_window_minutes:4,late_clock_out_window_minutes:4,flag_scheduled_hours_overage:true,late_tracking_enabled:true,late_grace_minutes:5,early_departure_tracking_enabled:true,early_departure_grace_minutes:5,flexible_clock_user_ids:options.allow??['danielle','jen','tony']};
+  const profile={organization_id:org,user_id:id,full_name:`Synthetic ${id}`,email:`${id}@example.com`,role:options.employee?'Employee':'Owner/Admin',is_active:true,locations:['Halcom']};
+  const location={id:'halcom',organization_id:org,name:'Halcom',full_name:'Halcom',slug:'halcom',is_active:true};
+  const settings={organization_id:org,enforce_schedule_clocking:true,early_clock_in_window_minutes:4,late_clock_out_window_minutes:4,flag_scheduled_hours_overage:true,late_tracking_enabled:true,late_grace_minutes:5,early_departure_tracking_enabled:true,early_departure_grace_minutes:5,flexible_clock_user_ids:options.allow??['danielle','jen','tony']};
   const tables={
     staff_access:[profile,{...profile,user_id:'colleague',full_name:'Synthetic Colleague'},{...profile,user_id:'foreign',organization_id:'other-org'}],
-    staff_lane_profiles:options.maintenance?[{staff_user_id:id,organization_id:'org',is_active:true,department:'Maintenance'}]:[],
+    staff_lane_profiles:options.maintenance?[{staff_user_id:id,organization_id:org,is_active:true,department:'Maintenance'}]:[],
     locations:[location,{...location,id:'division',slug:'division',name:'Division',full_name:'Division'},{...location,id:'foreign',organization_id:'other-org',name:'33rd Street',full_name:'33rd Street',slug:'33rd-street'}],
     staff_attendance_settings:options.noSettings?[]:[settings],
-    staff_shifts:options.shift?[{id:'shift',organization_id:'org',location_id:'halcom',user_id:id,shift_date:'2026-11-10',start_time:options.shift[0],end_time:options.shift[1],status:'Published'}]:[],
+    staff_shifts:options.shift?[{id:'shift',organization_id:org,location_id:'halcom',user_id:id,shift_date:options.shiftDate??'2026-11-10',start_time:options.shift[0],end_time:options.shift[1],status:'Published'}]:[],
     staff_clock_exceptions:[],audit_log:[],staff_performance_events:[],
-    staff_performance_event_types:['late_arrival','early_departure','unapproved_shift_overage'].map(code=>({id:code,code,organization_id:'org',is_active:true})),
+    staff_performance_event_types:['late_arrival','early_departure','unapproved_shift_overage'].map(code=>({id:code,code,organization_id:org,is_active:true})),
   };
   const writes=[],reads=[];
   function from(table) {
@@ -230,4 +231,47 @@ test('a QR clock-out closes a previous-day punch even when the organization hist
  const punch=await f.post({source:'Location QR',event:'clock_out'});
  assert.equal(punch.status,200);
  assert.equal((await f.post({source:'Location QR',event:'clock_out'})).status,400);
+});
+
+test('Division manual clock is limited to December 19 Pacific and preserves PINs, audits and location',async()=>{
+  const f=fixture({employee:true,tcsOrganization:true});
+  const start='2026-12-19T08:00:00.000Z';
+  const end='2026-12-20T08:00:00.000Z';
+  const punch={source:'Division Manual',location:'Division'};
+  f.setNow('2026-12-19T07:59:59.999Z');
+  assert.equal((await (await f.get()).json()).myClockAccess.divisionManualAllowed,false);
+  assert.equal((await f.post(punch)).status,403);
+  f.setNow(start);
+  assert.equal((await (await f.get()).json()).myClockAccess.divisionManualAllowed,true);
+  assert.equal((await f.post({...punch,location:'Halcom'})).status,403);
+  assert.equal((await f.post({...punch,pin:'0000'})).status,403);
+  assert.equal(f.writes.length,0);
+  const entered=await f.post(punch);
+  assert.equal(entered.status,200);
+  assert.equal((await entered.json()).needsLeadershipReview,true);
+  assert.equal(f.tables.audit_log[0].location_id,'division');
+  assert.equal(f.tables.audit_log[0].metadata.clockSource,'Division Manual');
+  assert.equal(f.tables.audit_log[0].occurred_at,start);
+  f.setNow('2026-12-20T07:59:59.999Z');
+  assert.equal((await f.post({...punch,event:'clock_out'})).status,200);
+  assert.equal(f.tables.audit_log[1].location_id,'division');
+  f.setNow(end);
+  assert.equal((await (await f.get()).json()).myClockAccess.divisionManualAllowed,false);
+  assert.equal((await f.post(punch)).status,403);
+  assert.equal((await f.post({source:'Location QR'})).status,200);
+});
+
+test('Division manual clock excludes maintenance and other tenants and cannot close shifts at other sites',async()=>{
+  const now='2026-12-19T18:00:00.000Z';
+  const punch={source:'Division Manual',location:'Division'};
+  for(const scope of [{tcsOrganization:false},{tcsOrganization:true,maintenance:true}]){
+    const f=fixture({employee:true,now,...scope});
+    assert.equal((await (await f.get()).json()).myClockAccess.divisionManualAllowed,false);
+    assert.equal((await f.post(punch)).status,403);
+    assert.equal(f.writes.length,0);
+  }
+  const f=fixture({employee:true,tcsOrganization:true,now});
+  assert.equal((await f.post({source:'Location QR'})).status,200);
+  assert.equal((await f.post({...punch,event:'clock_out'})).status,409);
+  assert.equal(f.writes.length,1);
 });
