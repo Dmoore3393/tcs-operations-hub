@@ -26,7 +26,7 @@ export default function FlexibleClockPanel(props: Props) {
       <h2 className="mt-1 text-xl font-black text-slate-950">{divisionToday ? "Division Time Clock" : "My Flexible Time Clock"}</h2>
       <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">
         {divisionToday
-          ? "Enter your personal Staff PIN to clock in or out at Division."
+          ? "Clock in or out at Division with your Staff PIN. No QR scan needed."
           : "Clock in and out whenever you work, including unscheduled hours. Use your personal PIN; a published shift or QR scan is not required. Your actual hours are recorded."}
       </p>
       <div className="mt-4 grid gap-3 lg:grid-cols-[1fr_220px_auto] lg:items-end">
@@ -52,7 +52,7 @@ export default function FlexibleClockPanel(props: Props) {
         </div>
       </div>
       {workingOutsideDivision && <p className="mt-3 text-sm font-bold text-slate-700">Close your open shift at its original location before clocking in at Division.</p>}
-      {!pinConfigured && <p className="mt-3 text-sm font-bold text-amber-800">Set up your staff clock PIN below before your first clock-in.</p>}
+      {!pinConfigured && <p className="mt-3 text-sm font-bold text-amber-800">Set up your Staff PIN before your first clock-in.</p>}
       {state === "On Break" && <p className="mt-3 text-sm font-bold text-slate-700">End your break below before clocking out.</p>}
     </section>
   );

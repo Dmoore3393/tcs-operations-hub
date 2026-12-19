@@ -531,7 +531,7 @@ function TimeClockScreen() {
           </section>
         )}
 
-        <details key={payload?.myClockAccess.pinConfigured ? "pin-ready" : "pin-required"} open={!payload?.myClockAccess.pinConfigured} className="rounded-3xl border border-violet-200 bg-white p-5 shadow-sm">
+        <details id="staff-clock-pin" key={payload?.myClockAccess.pinConfigured ? "pin-ready" : "pin-required"} open={!payload?.myClockAccess.pinConfigured} className="rounded-3xl border border-violet-200 bg-white p-5 shadow-sm">
           <summary className="cursor-pointer text-sm font-black text-violet-900">{payload?.myClockAccess.pinConfigured ? "Clock PIN ready · Change PIN" : "Set up your clock PIN"}</summary>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
